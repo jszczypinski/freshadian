@@ -18,5 +18,9 @@
     "r": {
       "except_features": ["semantic_tokens"]
     }
+  },
+  "editor": {
+    "use_terminal_bg": true,
+    "show_tilde": false
   }
 }

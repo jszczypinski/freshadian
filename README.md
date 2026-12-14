@@ -9,9 +9,10 @@ as the R console and tmux for the layout.
 - Alt+V opens the data frame under the cursor in [VisiData](https://www.visidata.org),
   in a tmux pane below the editor.
 - Plots go to an [httpgd](https://github.com/nx10/httpgd) page in the browser, with plot history.
-- Fresh and radian use the same R colors.
+- Fresh, radian and VisiData use only the terminal's own colors. Change the terminal theme,
+  dark or light, and all three follow it.
 
-![VisiData view of a data frame, opened with Alt+V](docs/visidata-view.png)
+![Fresh, radian and VisiData in one tmux window](docs/visidata-view.png)
 
 ## Contents
 
@@ -165,15 +166,40 @@ It took about 130 ms with one tmux process per send. If the helper cannot start,
 
 The plugin finds the radian pane in `@r_pane`. If that option is not set, it uses the pane to the right of Fresh.
 
+### Colors: the terminal theme decides
+
+Every terminal theme defines 16 colors (black, red, green, yellow, blue, magenta, cyan, white
+and a bright variant of each) and a default foreground and background. Fresh, radian and
+VisiData use only these colors, so they follow the terminal theme. Fixed colors, such as hex
+values or 256-color numbers, would stay the same in every theme.
+
+- **Fresh:** `terminal-r.json` is a copy of Fresh's built-in `terminal` theme with R colors.
+  It uses only color names such as `Blue` and `DarkGray`. The installer also sets
+  `editor.use_terminal_bg` (Fresh always uses the terminal background) and `editor.show_tilde = false`.
+  Fresh draws the `~` marks after the end of a file in a fixed grey, and no theme key changes it.
+- **radian:** `fresh-r-style` is a Pygments style with ANSI colors. radian draws its prompt
+  with prompt_toolkit, which adds fixed default colors (a grey completion menu, green built-in names).
+  When radian loads the style, the style replaces these defaults with ANSI colors.
+  The completion menu uses `reverse`, so it reads well in dark and light themes.
+- **VisiData:** `visidatarc` uses the 8 color names, `8` to `15` for the bright variants,
+  and `reverse` for the cursor row, menus and edit cells.
+
+In a test, the screens of all three programs had no visible fixed color. They rendered correctly with
+a dark theme (Argonaut) and a light theme (Solarized Light).
+
+| Dark theme (Argonaut) | Light theme (Solarized Light) |
+|---|---|
+| ![Dark terminal theme](docs/theme-dark.png) | ![Light terminal theme](docs/theme-light.png) |
+
+This does not cover tmux. The pane borders and the status bar use the colors in your `~/.tmux.conf`.
+
 ### R syntax colors
 
 - `R.sublime-syntax` is a custom R grammar for Fresh. It gives argument names and parameter
   names their own scope, so they get their own color.
-- `terminal-r.json` is a copy of Fresh's built-in `terminal` theme with R colors.
-  It uses the terminal's ANSI colors, so your terminal theme decides the shades.
 - The R language server colors code with "semantic tokens", which replace the grammar colors.
   The installer turns them off for R (`lsp.r.except_features`).
-- `fresh-r-style` is a Pygments style for radian with the same ANSI colors.
+- `fresh-r-style` gives radian the same colors as `terminal-r.json`.
 
 ### `rwork.R` (R side)
 
@@ -191,7 +217,7 @@ So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has s
 
 ### `visidatarc`
 
-- Colors that match the Argonaut terminal theme (256-color codes).
+- Terminal colors only (see [Colors](#colors-the-terminal-theme-decides)).
 - No sidebar, no menu bar, thin column separators.
 - No startup message. By default, VisiData downloads one from visidata.org at each start.
 - The status box shows only warnings and errors. By default, it covers the data at start,
@@ -207,7 +233,7 @@ So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has s
 | `fresh/plugins/r-tmux-send.ts` | `~/.config/fresh/plugins/` | Fresh plugin: send code, Alt+-, Alt+V, Alt+G |
 | `fresh/grammars/R.sublime-syntax` | `~/.config/fresh/grammars/` | R grammar |
 | `fresh/themes/terminal-r.json` | `~/.config/fresh/themes/` | Fresh theme |
-| `fresh/config.r-workspace.json` | merged into `~/.config/fresh/config.json` | Keys, theme, grammar, LSP setting |
+| `fresh/config.r-workspace.json` | merged into `~/.config/fresh/config.json` | Keys, theme, grammar, LSP setting, terminal background |
 | `radian/radian_profile` | `~/.radian_profile` | radian colors, Alt+-, loads `rwork.R` |
 | `radian/fresh-r-style/` | `~/.config/radian/fresh-r-style/` | Pygments style for radian, installed into radian's environment |
 | `r/rwork.R` | `~/.config/r-workspace/rwork.R` | `View()`, `plots()`, plot device |
@@ -238,6 +264,9 @@ So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has s
   set -as terminal-features ',*:extkeys'
   ```
 
+- **Fresh needs an absolute grammar path.** Fresh 0.5.10 does not expand `~` in
+  `languages.r.textmate_grammar`. With `~`, it uses its built-in R grammar. The installer writes
+  your absolute home path.
 - **VisiData sorts NA first** when it sorts a column up. R puts NA last.
 - **VisiData cannot show R plots.** It can plot data columns (`.` on a numeric column), but not `ggplot2` or base R plots.
 - **WSL details.** The plot page opens with `explorer.exe`. WSL2 forwards `127.0.0.1` to Windows, so the Windows browser can open it.
@@ -251,4 +280,5 @@ So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has s
 | `View()` opens nothing | Is `vd` on the `PATH` of the R session? `Sys.which("vd")` |
 | No plot page | Is httpgd installed? `requireNamespace("httpgd")`. In renv projects, httpgd must be in your user or system library. |
 | httpgd fails to load: `namespace 'systemfonts' ... is required` | An older `systemfonts` in your user library hides a newer one. Update it: `install.packages("systemfonts")` |
+| Colors do not change with the terminal theme | Restart the programs. For radian, check that `fresh-r-style` is installed in radian's environment and that `~/.radian_profile` sets `radian.color_scheme = "fresh-r"`. |
 | Grammar colors do not change | The R language server's semantic tokens may override them. Check `lsp.r.except_features` in Fresh's `config.json`. |

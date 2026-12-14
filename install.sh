@@ -71,6 +71,8 @@ ex = lsp_r.setdefault("except_features", [])
 for f in snip["lsp"]["r"]["except_features"]:
     if f not in ex:
         ex.append(f)
+# Editor: terminal background, no "~" marks (Fresh draws them in a fixed grey).
+cfg.setdefault("editor", {}).update(snip.get("editor", {}))
 with open(cfg_path, "w") as fp:
     json.dump(cfg, fp, indent=2)
     fp.write("\n")
