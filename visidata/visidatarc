@@ -1,0 +1,93 @@
+# ~/.visidatarc: VisiData for the terminal R workspace (opened by View() from rwork.R).
+# Colors follow the Argonaut theme (Alacritty + ~/.tmux.conf). Numbers are 256-color codes:
+#   yellow 214, blue 33, cyan 44, green 112, greys 236-244. Background: the terminal's own.
+
+# No sidebar box, no menu bar, no message of the day (it is fetched from the internet).
+options.disp_sidebar = False
+options.disp_menu = False
+options.motd_url = ''
+
+# The status box shows only warnings and errors. Info messages ("opening ... as csv",
+# "Support VisiData") stay out of it, and Ctrl+P still lists all messages.
+# Without this, the box covers the data and the first key press only closes it.
+from visidata import VisiData
+
+@VisiData.property
+def recentStatusMessages(vd):
+    r = ''
+    for (pri, msgparts), n in vd.statuses.items():
+        if pri < 1:
+            continue
+        msg = '; '.join(str(m) for m in msgparts)
+        msg = f'[{n}x] {msg}' if n > 1 else msg
+        r += '\n' + ('[:error]' if pri == 3 else '[:warning]') + msg + '[/]'
+    return '# statuses' + r if r else ''
+
+# Column types from R: View() writes <file>.csv.types ("name<TAB>int|float|date|str").
+# CSV has no types, so without this numbers sort as text.
+import os
+from visidata import CsvSheet, date
+
+@CsvSheet.after
+def afterLoad(sheet):
+    tf = str(sheet.source) + '.types'
+    if not os.path.exists(tf):
+        return
+    known = {'int': int, 'float': float, 'date': date}
+    types = {}
+    with open(tf, encoding='utf-8') as fp:
+        for line in fp:
+            name, _, t = line.rstrip('\n').rpartition('\t')
+            types[name] = t
+    for c in sheet.columns:
+        if types.get(c.name) in known:
+            c.type = known[types[c.name]]
+            # Empty cell = NA from R: no value (shown empty, sorted last), not a type error ("!").
+            c.calcValue = lambda row, _calc=c.calcValue: (None if (v := _calc(row)) == '' else v)
+
+# NA cells show empty (VisiData's default marks them with a symbol).
+options.disp_note_none = ''
+# Numbers like R prints them: 25.3, not 25.30.
+options.disp_float_fmt = '{:.7g}'
+
+# Thin separators, like a plain table.
+options.disp_column_sep = ' │ '
+options.disp_keycol_sep = ' │ '
+options.disp_keytop_sep = ' │ '
+options.disp_keymid_sep = ' │ '
+options.disp_keybot_sep = ' │ '
+options.disp_rowend_sep = ' '
+
+# Table colors. Terminal background and foreground, like the other panes.
+options.color_default = ''
+options.color_default_hdr = 'bold 214'
+options.color_bottom_hdr = 'bold 214'
+options.color_current_hdr = 'bold reverse 214'
+options.color_current_row = '255 on 238'
+options.color_current_col = ''
+options.color_current_cell = 'bold'
+options.color_column_sep = '243'
+options.color_key_col = '44'
+options.color_selected_row = '112'
+options.color_hidden_col = '239'
+options.color_note_type = '244'
+options.color_note_row = '214'
+options.color_aggregator = 'bold 255 on 237'
+
+# Status line: plain text, no color band.
+options.color_status = '250'
+options.color_active_status = '250'
+options.color_inactive_status = '244'
+options.color_highlight_status = 'bold 214'
+options.color_longname_status = '44'
+options.color_keystrokes = 'bold 214'
+options.color_top_status = ''
+
+# Menus and help (Ctrl+H or Alt+letter), if opened.
+options.color_menu = '255 on 238'
+options.color_menu_active = 'bold reverse 214'
+options.color_menu_help = 'italic 255 on 238'
+options.color_cmdpalette = '255 on 238'
+options.color_heading = 'bold reverse 214'
+options.color_sidebar = '255 on 238'
+options.color_sidebar_title = 'bold reverse 214'

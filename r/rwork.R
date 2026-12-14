@@ -1,0 +1,139 @@
+# rwork.R: terminal R workspace (Fresh + tmux + radian).
+# Loaded by ~/.radian_profile (always, also in renv projects) and by ~/.Rprofile
+# (plain R outside projects). A project .Rprofile, such as renv's, makes R skip ~/.Rprofile.
+#
+# View(x): opens x in VisiData in a tmux pane below (q closes it).
+#   options(rwork.view = "popup") opens it in a tmux popup instead.
+# plots(): httpgd page in the Windows browser (plot history, zoom, export).
+#   The first plot of a session opens it once. options(rwork.plots_open = FALSE) stops that.
+# Alt+V (view object under cursor) and Alt+G (open plot page) in Fresh use these functions.
+# Needs only base R. httpgd comes from the user and system libraries, also inside renv.
+
+if (interactive() && !"tools:rwork" %in% search()) local({
+  env <- new.env()
+
+  # Libraries outside renv's project library. Used only for a moment to load httpgd,
+  # so renv's library paths stay as they are.
+  extra_libs <- unique(c(Sys.getenv("R_LIBS_USER"), "~/R_lib", "/usr/local/lib/R/site-library",
+                         "/usr/lib/R/site-library", .Library))
+  extra_libs <- normalizePath(extra_libs[nzchar(extra_libs) & dir.exists(extra_libs)])
+  load_outside <- function(pkg) {
+    if (requireNamespace(pkg, quietly = TRUE)) return(TRUE)
+    old <- .libPaths()
+    on.exit(.libPaths(old))
+    .libPaths(c(old, extra_libs))   # project library first, then the others
+    requireNamespace(pkg, quietly = TRUE)
+  }
+
+  # --- Data: View() -> VisiData in a tmux pane (or popup) ------------------------------
+  env$View <- function(x, title) {
+    if (missing(title)) title <- paste(deparse(substitute(x), nlines = 1L), collapse = " ")
+    vd <- Sys.which("vd")
+    if (Sys.getenv("TMUX") == "" || vd == "") {
+      return(utils::View(x, title))   # no tmux or no VisiData: R's own viewer
+    }
+    df <- tryCatch({
+      if (is.data.frame(x)) x
+      else if (is.matrix(x) || is.table(x)) as.data.frame.matrix(as.matrix(x))
+      else if (is.atomic(x) || is.factor(x)) data.frame(value = x)
+      else as.data.frame(x)
+    }, error = function(e) stop("View: cannot show an object of class ", class(x)[1L]))
+    rn <- attr(df, "row.names")
+    if (is.character(rn)) df <- cbind(.rownames = rn, as.data.frame(df, row.names = NULL))
+    # CSV: VisiData's CSV reader removes quotes. NA is an empty cell.
+    # The file name is the sheet name in VisiData, so use the title. One folder per view.
+    dir <- tempfile("view-")
+    dir.create(dir)
+    safe <- substr(gsub("^_+|_+$", "", gsub("[^A-Za-z0-9._-]+", "_", title)), 1L, 60L)
+    file <- file.path(dir, paste0(if (nzchar(safe)) safe else "data", ".csv"))
+    # Column types for VisiData (CSV has none): read by the hook in ~/.visidatarc.
+    type_of <- function(col) {
+      if (inherits(col, c("Date", "POSIXt"))) "date"
+      else if (is.factor(col) || is.logical(col)) "str"
+      else if (is.integer(col)) "int"
+      else if (is.numeric(col)) "float"
+      else "str"
+    }
+    writeLines(paste(names(df), vapply(df, type_of, ""), sep = "\t"),
+               paste0(file, ".types"), useBytes = TRUE)
+    if (load_outside("data.table")) {
+      data.table::fwrite(df, file, na = "", quote = "auto")
+    } else {
+      df[] <- lapply(df, function(col) if (is.list(col)) vapply(col, toString, "") else col)
+      utils::write.csv(df, file, row.names = FALSE, na = "", fileEncoding = "UTF-8")
+    }
+    # Panes of this window: "active viewer id". A viewer pane has @rwork_view = 1.
+    panes <- system2("tmux", c("list-panes", "-t", shQuote(Sys.getenv("TMUX_PANE")),
+                               "-F", shQuote("#{pane_active} #{?@rwork_view,1,0} #{pane_id}")),
+                     stdout = TRUE)
+    p <- do.call(rbind, strsplit(panes, " ", fixed = TRUE))
+    # Focus returns to the pane that had it (Fresh after Alt+V, radian after View()).
+    # If a viewer has focus, return to radian.
+    act <- p[p[, 1] == "1", , drop = FALSE]
+    prev <- if (nrow(act) && act[1, 2] == "0") act[1, 3] else Sys.getenv("TMUX_PANE")
+    # Only one viewer per window: close the old one.
+    for (old in p[p[, 2] == "1", 3]) {
+      f <- system2("tmux", c("show-options", "-pqv", "-t", shQuote(old), "@rwork_file"), stdout = TRUE)
+      system2("tmux", c("kill-pane", "-t", shQuote(old)))
+      if (length(f) && startsWith(f, tempdir())) unlink(dirname(f), recursive = TRUE)
+    }
+    # VisiData exits: delete the view folder, give focus back. R does not wait for it.
+    cmd <- sprintf("%s %s; rm -rf %s; tmux select-pane -t %s",
+                   shQuote(vd), shQuote(file), shQuote(dir), shQuote(prev))
+    if (getOption("rwork.view", "pane") == "popup") {
+      # Popup in the colors of the tmux theme (status bar and active pane border).
+      opt <- function(o) system2("tmux", c("show-options", "-gv", o), stdout = TRUE)
+      system2("tmux", c("display-popup", "-E", "-w", "95%", "-h", "90%", "-b", "rounded",
+                        "-s", shQuote(opt("status-style")),
+                        "-S", shQuote(opt("pane-active-border-style")),
+                        "-T", shQuote(paste0(" ", title, " ")), shQuote(cmd)),
+              wait = FALSE)
+    } else {
+      # Default: a normal tmux pane across the full window width, below the editor and console.
+      vp <- system2("tmux", c("split-window", "-f", "-v", "-l", "60%", "-P", "-F", shQuote("#{pane_id}"),
+                              "-t", shQuote(Sys.getenv("TMUX_PANE")), shQuote(cmd)),
+                    stdout = TRUE)
+      system2("tmux", c("set-option", "-p", "-t", shQuote(vp), "@rwork_view", "1"))
+      system2("tmux", c("set-option", "-p", "-t", shQuote(vp), "@rwork_file", shQuote(file)))
+    }
+    invisible(x)
+  }
+
+  # --- Plots: httpgd --------------------------------------------------------------------
+  # A fixed port, so the browser tab stays valid when R restarts. If the port is busy
+  # (a second R session), httpgd takes a free port.
+  port <- as.integer(Sys.getenv("R_HTTPGD_PORT", "8899"))
+  options(httpgd.host = "127.0.0.1", httpgd.token = FALSE, httpgd.silent = TRUE)
+  opened <- FALSE
+
+  env$plots <- function(open = TRUE) {
+    if (!load_outside("httpgd")) stop("httpgd is not installed")
+    if (!any(names(grDevices::dev.list()) == "unigd")) {
+      ok <- tryCatch({ httpgd::hgd(port = port); TRUE }, error = function(e) FALSE)
+      if (!ok) httpgd::hgd(port = 0L)
+    }
+    url <- httpgd::hgd_url()
+    if (open) {
+      browser <- if (nzchar(Sys.which("explorer.exe"))) "explorer.exe" else "xdg-open"
+      system2(browser, shQuote(url), wait = FALSE, stdout = FALSE, stderr = FALSE)
+      opened <<- TRUE
+    }
+    message("Plots: ", url)
+    invisible(url)
+  }
+
+  # Default device: the first plot of a session starts httpgd and opens the page once.
+  # If httpgd cannot load, R's normal device is used.
+  default_device <- getOption("device")
+  options(device = function(...) {
+    ok <- tryCatch({
+      env$plots(open = !opened && getOption("rwork.plots_open", TRUE)); TRUE
+    }, error = function(e) { message("rwork: ", conditionMessage(e)); FALSE })
+    if (!ok) {
+      dev <- if (is.character(default_device)) get(default_device, mode = "function") else default_device
+      if (is.function(dev)) dev(...) else grDevices::pdf(NULL)
+    }
+  })
+
+  attach(env, name = "tools:rwork", warn.conflicts = FALSE)
+})

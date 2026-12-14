@@ -1,0 +1,11 @@
+# Match the Fresh editor colors (see ~/.config/radian/fresh-r-style)
+options(radian.color_scheme = "fresh-r")
+
+# Workspace code: View() in VisiData, plots in httpgd. radian runs this file after R
+# starts, also in renv projects where R skips ~/.Rprofile. rwork.R loads only once.
+if (file.exists("~/.config/r-workspace/rwork.R")) {
+  source("~/.config/r-workspace/rwork.R", local = new.env())
+}
+
+# Alt+- inserts " <- " (same as RStudio and Positron)
+options(radian.escape_key_map = list(list(key = "-", value = " <- ")))

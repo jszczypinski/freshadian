@@ -1,0 +1,7 @@
+# ~/.Rprofile: terminal R workspace (Fresh + tmux + radian).
+# The workspace code (View() in VisiData, plots in httpgd) lives in ~/.config/r-workspace/rwork.R.
+# R skips this file when a project has its own .Rprofile (renv does).
+# ~/.radian_profile loads rwork.R too, so radian always has it.
+if (interactive() && file.exists("~/.config/r-workspace/rwork.R")) {
+  source("~/.config/r-workspace/rwork.R", local = new.env())
+}

@@ -1,0 +1,254 @@
+# Fresh + radian: an R workspace in the terminal
+
+This setup gives you an RStudio-like R workflow in the terminal. It uses
+[Fresh](https://github.com/sinelaw/fresh) as the editor, [radian](https://github.com/randy3k/radian)
+as the R console and tmux for the layout.
+
+- `r-workspace file.R` opens a tmux window: Fresh on the left, radian on the right.
+- Ctrl+Enter sends the current statement or the selection from Fresh to radian.
+- Alt+V opens the data frame under the cursor in [VisiData](https://www.visidata.org),
+  in a tmux pane below the editor.
+- Plots go to an [httpgd](https://github.com/nx10/httpgd) page in the browser, with plot history.
+- Fresh and radian use the same R colors.
+
+![VisiData view of a data frame, opened with Alt+V](docs/visidata-view.png)
+
+## Contents
+
+- [Requirements](#requirements)
+- [Install](#install)
+- [Use](#use)
+- [How it works](#how-it-works)
+- [Files](#files)
+- [Settings](#settings)
+- [Known limits](#known-limits)
+- [Troubleshooting](#troubleshooting)
+
+## Requirements
+
+| Program | Tested version | Needed for |
+|---|---|---|
+| [Fresh](https://github.com/sinelaw/fresh) | 0.5.10 | Editor. Plugins are TypeScript. |
+| tmux | 3.6 | Layout and sending code |
+| radian | 0.8.0 (installed with pipx) | R console |
+| R | 4.6.2 | |
+| Python 3 | 3.14 | Send helper (standard library only) |
+| VisiData | 3.5 | Optional: `View()` and Alt+V |
+| R package `httpgd` | 3.0.0 | Optional: plots in the browser |
+
+The setup was built and tested on Linux under WSL2 (Windows 11), with the Alacritty terminal.
+It also expects to work on plain Linux. On Linux, the plot page opens with `xdg-open` instead of
+`explorer.exe`. The setup was not tested on macOS.
+
+## Install
+
+1. Clone this repository.
+2. Look at what the installer would do:
+
+   ```sh
+   ./install.sh --dry-run
+   ```
+
+3. Install:
+
+   ```sh
+   ./install.sh
+   ```
+
+4. Optional: install VisiData and httpgd.
+
+   ```sh
+   pipx install visidata
+   Rscript -e 'install.packages("httpgd")'
+   ```
+
+5. Open a new terminal, or make sure `~/.local/bin` is on your `PATH`.
+
+The installer copies each file to its place in your home folder (see [Files](#files)).
+If a file already exists and differs, the installer first moves it to `<file>.bak.<timestamp>`.
+It does not overwrite your Fresh `config.json`. It merges only the R workspace settings into it.
+
+**Note:** the installer replaces `~/.Rprofile`, `~/.radian_profile` and `~/.visidatarc`.
+If you have your own settings in these files, copy them back from the `.bak` files.
+
+## Use
+
+### Start
+
+```sh
+r-workspace analysis.R        # a file
+r-workspace path/to/project   # a folder
+r-workspace                   # the current folder
+```
+
+Inside tmux, `r-workspace` opens a new window in the current session.
+Outside tmux, it uses the session `rdev` (or `$R_WORKSPACE_SESSION`) and attaches to it.
+radian starts in the folder of the file or in the folder you give.
+
+### Keys in Fresh
+
+| Key | Action |
+|---|---|
+| Ctrl+Enter (also Alt+Enter, Ctrl+J) | Send the selection, or the current statement, to radian. The cursor then moves to the next line with code. |
+| Alt+- | Insert ` <- ` |
+| Alt+V | Open the object under the cursor (or the selection) in VisiData |
+| Alt+G | Open the plot page in the browser |
+
+Alt+- also inserts ` <- ` in radian.
+
+### Ctrl+Enter
+
+- A statement continues while brackets are open or while a line ends with an operator
+  (`+ - * / ^ , & | |> %op% <- = ~`).
+- After a send, the cursor moves to the start of the next line with code. Blank lines and comment lines are skipped.
+- On a blank line or a comment line, Ctrl+Enter sends the next statement below.
+- A comment line inside an open statement does not end it.
+- At the end of the file, a further press sends nothing.
+- With a selection, Ctrl+Enter sends the selection and moves the cursor to its end.
+
+### Data: `View()` and Alt+V
+
+`View(x)` opens `x` in VisiData, in a tmux pane below the editor and console.
+Press `q` to close it. Focus then returns to the pane you came from.
+
+- Data frames, matrices, tables and vectors work. Row names become a `.rownames` column.
+- Column types come from R: numbers sort as numbers, and dates are dates.
+- NA shows as an empty cell.
+- A new `View()` replaces the open viewer, so you never get two viewer panes.
+- VisiData shows a copy of the data. It does not update when the data changes in R.
+
+Useful VisiData keys:
+
+| Key | Action |
+|---|---|
+| `[` / `]` | Sort the current column up / down |
+| `/` | Search in the current column |
+| `\|` | Select rows that match a pattern |
+| `F` | Frequency table of the current column |
+| `_` | Widen the current column to fit its text |
+| `Ctrl+H` | Help |
+| `q` | Close |
+
+### Plots
+
+The first plot of an R session starts httpgd and opens the plot page in your browser once.
+Later plots appear on the same page. The page keeps a plot history, and it can zoom and export.
+Use `plots()` in radian, or Alt+G in Fresh, to open the page again.
+
+## How it works
+
+### `r-workspace` (launcher)
+
+A POSIX shell script. It does these steps:
+
+1. It opens a tmux window with Fresh.
+2. It splits the window: radian gets the right 45%.
+3. It stores the radian pane id in the tmux window option `@r_pane`.
+4. It turns on tmux `extended-keys`, so that Ctrl+Enter can reach Fresh.
+
+It starts Fresh without `WAYLAND_DISPLAY`. On WSLg, Fresh's clipboard library otherwise
+writes a warning on each copy, before it falls back to the X11 clipboard.
+
+### Fresh plugin `r-tmux-send.ts` and `fresh-r-send-helper`
+
+Each process the plugin starts costs about 100 ms in Fresh's plugin host. So the plugin starts no
+process when you press Ctrl+Enter:
+
+1. When Fresh opens, the plugin starts `fresh-r-send-helper`, a small Python program that keeps running.
+2. Each press writes the code to a file in a temporary folder (`$XDG_RUNTIME_DIR/fresh-r-send-*`).
+3. The helper sees the file at once (Linux inotify) and pastes it into the radian pane
+   with one tmux call (`load-buffer`, `paste-buffer -p`, `send-keys Enter`).
+4. When Fresh closes, the helper stops and removes its folder.
+
+In a test, a send took about 70 to 100 ms from key press to output in radian.
+It took about 130 ms with one tmux process per send. If the helper cannot start, the plugin uses that slower method.
+
+The plugin finds the radian pane in `@r_pane`. If that option is not set, it uses the pane to the right of Fresh.
+
+### R syntax colors
+
+- `R.sublime-syntax` is a custom R grammar for Fresh. It gives argument names and parameter
+  names their own scope, so they get their own color.
+- `terminal-r.json` is a copy of Fresh's built-in `terminal` theme with R colors.
+  It uses the terminal's ANSI colors, so your terminal theme decides the shades.
+- The R language server colors code with "semantic tokens", which replace the grammar colors.
+  The installer turns them off for R (`lsp.r.except_features`).
+- `fresh-r-style` is a Pygments style for radian with the same ANSI colors.
+
+### `rwork.R` (R side)
+
+`rwork.R` defines `View()` and `plots()`, and sets httpgd as the plot device.
+It attaches them as `tools:rwork`, so they come before `utils::View`.
+
+R does not read `~/.Rprofile` when a project has its own `.Rprofile`, and renv projects do.
+So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has started.
+
+- `rwork.R` needs only base R. It uses `data.table::fwrite` when it is available, else `write.csv`.
+- In an renv project, `plots()` loads httpgd from your user and system libraries for a moment.
+  It then restores renv's library paths, so the renv library stays unchanged.
+- `View()` writes `<name>.csv` and `<name>.csv.types` (the R column types) to a temporary folder.
+  A hook in `~/.visidatarc` reads the types file.
+
+### `visidatarc`
+
+- Colors that match the Argonaut terminal theme (256-color codes).
+- No sidebar, no menu bar, thin column separators.
+- No startup message. By default, VisiData downloads one from visidata.org at each start.
+- The status box shows only warnings and errors. By default, it covers the data at start,
+  and the first key press only closes it.
+- Column types from R, empty NA cells, and R-style numbers (`25.3`, not `25.30`).
+
+## Files
+
+| In this repository | Installed to | Purpose |
+|---|---|---|
+| `bin/r-workspace` | `~/.local/bin/r-workspace` | Launcher |
+| `bin/fresh-r-send-helper` | `~/.local/bin/fresh-r-send-helper` | Fast send helper |
+| `fresh/plugins/r-tmux-send.ts` | `~/.config/fresh/plugins/` | Fresh plugin: send code, Alt+-, Alt+V, Alt+G |
+| `fresh/grammars/R.sublime-syntax` | `~/.config/fresh/grammars/` | R grammar |
+| `fresh/themes/terminal-r.json` | `~/.config/fresh/themes/` | Fresh theme |
+| `fresh/config.r-workspace.json` | merged into `~/.config/fresh/config.json` | Keys, theme, grammar, LSP setting |
+| `radian/radian_profile` | `~/.radian_profile` | radian colors, Alt+-, loads `rwork.R` |
+| `radian/fresh-r-style/` | `~/.config/radian/fresh-r-style/` | Pygments style for radian, installed into radian's environment |
+| `r/rwork.R` | `~/.config/r-workspace/rwork.R` | `View()`, `plots()`, plot device |
+| `r/Rprofile` | `~/.Rprofile` | Loads `rwork.R` in plain R |
+| `visidata/visidatarc` | `~/.visidatarc` | VisiData look and R column types |
+| `install.sh` | | Installer |
+
+## Settings
+
+| Setting | Where | Default | Effect |
+|---|---|---|---|
+| `R_WORKSPACE_SESSION` | shell | `rdev` | tmux session that `r-workspace` uses outside tmux |
+| `R_HTTPGD_PORT` | shell or R | `8899` | Port of the plot page. A fixed port keeps the browser tab valid when R restarts. A second R session uses a free port. |
+| `options(rwork.view = "popup")` | R | `"pane"` | Open VisiData in a tmux popup instead of a pane |
+| `options(rwork.plots_open = FALSE)` | R | `TRUE` | Do not open the browser on the first plot |
+
+## Known limits
+
+- **Statement detection is a heuristic.** It does not handle raw strings (`r"(...)"`),
+  an `else` on the next line, or a pipe at the start of the next line. Select the code in these cases.
+- **Ctrl+Enter depends on the terminal.** Many terminals send Ctrl+Enter as a plain line feed,
+  which Fresh sees as Ctrl+J. That is why Ctrl+J is also bound. So Ctrl+J cannot do anything else in Fresh.
+- **The launcher changes a tmux server option.** It turns on `extended-keys` for the whole tmux server
+  each time it runs. To keep it in one place, put this in `~/.tmux.conf` and remove `tmux_keys` from the launcher:
+
+  ```tmux
+  set -s extended-keys on
+  set -as terminal-features ',*:extkeys'
+  ```
+
+- **VisiData sorts NA first** when it sorts a column up. R puts NA last.
+- **VisiData cannot show R plots.** It can plot data columns (`.` on a numeric column), but not `ggplot2` or base R plots.
+- **WSL details.** The plot page opens with `explorer.exe`. WSL2 forwards `127.0.0.1` to Windows, so the Windows browser can open it.
+
+## Troubleshooting
+
+| Problem | Check |
+|---|---|
+| Ctrl+Enter does nothing | Is Fresh running inside tmux? Started with `r-workspace`? Does the status bar show "no radian pane found"? |
+| `View()` opens an old X11 window | `rwork.R` did not load. Check `"tools:rwork" %in% search()` in radian. Check that `~/.radian_profile` loads `rwork.R`. |
+| `View()` opens nothing | Is `vd` on the `PATH` of the R session? `Sys.which("vd")` |
+| No plot page | Is httpgd installed? `requireNamespace("httpgd")`. In renv projects, httpgd must be in your user or system library. |
+| httpgd fails to load: `namespace 'systemfonts' ... is required` | An older `systemfonts` in your user library hides a newer one. Update it: `install.packages("systemfonts")` |
+| Grammar colors do not change | The R language server's semantic tokens may override them. Check `lsp.r.except_features` in Fresh's `config.json`. |

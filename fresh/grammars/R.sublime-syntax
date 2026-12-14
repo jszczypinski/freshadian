@@ -1,0 +1,158 @@
+%YAML 1.2
+---
+name: R (custom)
+file_extensions: [r, R, rmd, Rprofile]
+scope: source.r
+
+variables:
+  ident: '(?:[A-Za-z]|\.(?![0-9]))[A-Za-z0-9._]*'
+
+contexts:
+  main:
+    - include: comments
+    - include: strings
+    - include: numbers
+    - include: constants
+    - include: keywords
+    - include: definitions
+    - include: namespace
+    - include: calls
+    - include: operators
+    - include: accessors
+    - include: backtick-names
+    - include: brackets
+
+  comments:
+    - match: '#.*$'
+      scope: comment.line.number-sign.r
+
+  strings:
+    - match: '[rR]"(-*)[\(\[\{]'
+      scope: punctuation.definition.string.begin.r
+      push: raw-string
+    - match: '"'
+      scope: punctuation.definition.string.begin.r
+      push: double-string
+    - match: "'"
+      scope: punctuation.definition.string.begin.r
+      push: single-string
+
+  raw-string:
+    - meta_include_prototype: false
+    - meta_scope: string.quoted.raw.r
+    - match: '[\)\]\}]-*"'
+      scope: punctuation.definition.string.end.r
+      pop: true
+
+  double-string:
+    - meta_include_prototype: false
+    - meta_scope: string.quoted.double.r
+    - match: '\\(?:x[0-9A-Fa-f]{1,2}|u\{?[0-9A-Fa-f]{1,8}\}?|[0-7]{1,3}|.)'
+      scope: constant.character.escape.r
+    - match: '"'
+      scope: punctuation.definition.string.end.r
+      pop: true
+
+  single-string:
+    - meta_include_prototype: false
+    - meta_scope: string.quoted.single.r
+    - match: '\\(?:x[0-9A-Fa-f]{1,2}|u\{?[0-9A-Fa-f]{1,8}\}?|[0-7]{1,3}|.)'
+      scope: constant.character.escape.r
+    - match: "'"
+      scope: punctuation.definition.string.end.r
+      pop: true
+
+  numbers:
+    - match: '\b0[xX][0-9A-Fa-f]+(?:\.[0-9A-Fa-f]*)?(?:[pP][+-]?[0-9]+)?[Li]?'
+      scope: constant.numeric.hex.r
+    - match: '(?:\b[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?[Li]?'
+      scope: constant.numeric.decimal.r
+
+  constants:
+    - match: '\b(?:TRUE|FALSE|NULL|NA|NA_integer_|NA_real_|NA_character_|NA_complex_|Inf|NaN)\b'
+      scope: constant.language.r
+    - match: '\.\.\.|\.\.[0-9]+'
+      scope: constant.language.dots.r
+
+  keywords:
+    - match: '\b(?:if|else|for|while|repeat|break|next|in)\b'
+      scope: keyword.control.r
+    - match: '\b(?:function)\b(?=\s*\()|\\(?=\s*\()'
+      scope: storage.type.function.r
+      push: fn-head
+
+  # name <- function(...)  and  name = function(...)
+  definitions:
+    - match: '({{ident}}|`[^`]+`)(?=\s*(?:<-|<<-|=|:=)\s*(?:function\b|\\\())'
+      scope: entity.name.function.r
+
+  namespace:
+    - match: '({{ident}})(:::?)'
+      captures:
+        1: entity.name.type.namespace.r
+        2: keyword.operator.namespace.r
+
+  # f(  -> only the name is a function, not the arguments
+  calls:
+    - match: '{{ident}}(?=\s*\()'
+      scope: variable.function.r support.function.r
+    - match: '`[^`]+`(?=\s*\()'
+      scope: variable.function.r support.function.r
+    - match: '\('
+      scope: punctuation.section.parens.begin.r
+      push: call-args
+
+  call-args:
+    - match: '\)'
+      scope: punctuation.section.parens.end.r
+      pop: true
+    # name = value  (argument names)
+    - match: '({{ident}}|`[^`]+`|"[^"]*"|''[^'']*'')(?=\s*=(?!=))'
+      scope: variable.language.r
+    - include: main
+
+  operators:
+    - match: '<<-|<-|->>|->|:='
+      scope: keyword.operator.assignment.r
+    - match: '\|>|%[^%\s]*%'
+      scope: keyword.operator.pipe.r
+    - match: '==|!=|<=|>=|<|>'
+      scope: keyword.operator.comparison.r
+    - match: '&&|\|\||&|\||!'
+      scope: keyword.operator.logical.r
+    - match: '=(?!=)'
+      scope: keyword.operator.assignment.r
+    - match: '[-+*/^~?:]'
+      scope: keyword.operator.arithmetic.r
+
+  accessors:
+    - match: '([$@])({{ident}}|`[^`]+`)'
+      captures:
+        1: keyword.operator.accessor.r
+        2: meta.property.r
+
+  backtick-names:
+    - match: '`[^`]+`'
+      scope: meta.identifier.r
+
+  brackets:
+    - match: '\[\[|\]\]|[\[\]{}]'
+      scope: punctuation.section.brackets.r
+    - match: '[,;]'
+      scope: punctuation.separator.r
+
+  fn-head:
+    - match: '\s+'
+    - match: '\('
+      scope: punctuation.section.parens.begin.r
+      set: fn-params
+    - match: '(?=\S)'
+      pop: true
+
+  fn-params:
+    - match: '\)'
+      scope: punctuation.section.parens.end.r
+      pop: true
+    - match: '({{ident}}|`[^`]+`)(?=\s*(?:,|=(?!=)|\)))'
+      scope: variable.language.r
+    - include: main

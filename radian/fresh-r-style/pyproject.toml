@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fresh-r-style"
+version = "0.1.0"
+description = "Pygments style for radian that matches the Fresh editor terminal-r theme"
+requires-python = ">=3.8"
+dependencies = ["pygments"]
+
+[project.entry-points."pygments.styles"]
+fresh-r = "fresh_r_style:FreshRStyle"
+
+[tool.setuptools]
+packages = ["fresh_r_style"]

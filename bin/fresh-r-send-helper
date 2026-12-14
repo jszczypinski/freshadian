@@ -1,0 +1,119 @@
+#!/usr/bin/python3 -I
+"""Helper for the Fresh plugin r-tmux-send.
+
+The plugin writes each code chunk to SPOOL/<seq>.R (atomic rename).
+This process sees the file through inotify and pastes it into the radian
+tmux pane. The plugin so starts no process per send (about 100 ms each in
+the Fresh plugin host). A tmux call from here costs a few milliseconds.
+
+Usage: fresh-r-send-helper SPOOL_DIR
+Exits when the parent (Fresh) exits.
+"""
+import ctypes
+import ctypes.util
+import os
+import re
+import select
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+
+IN_CLOSE_WRITE = 0x00000008
+IN_MOVED_TO = 0x00000080
+IN_CLOEXEC = 0o2000000
+NAME_RE = re.compile(r"^(\d+)\.R$")
+BUF = "fresh-r-send"
+
+spool = sys.argv[1]
+os.makedirs(spool, exist_ok=True)
+parent = os.getppid()
+pane = None
+
+
+def tmux(*args):
+    return subprocess.run(("tmux",) + args, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          text=True)
+
+
+def find_pane():
+    # Same rule as the plugin: @r_pane of the editor's window, else the pane to the right.
+    target = os.environ.get("TMUX_PANE")
+    tgt = ("-t", target) if target else ()
+    r = tmux("show-option", "-wqv", *tgt, "@r_pane")
+    if r.returncode == 0 and r.stdout.strip():
+        return r.stdout.strip()
+    r = tmux("display-message", "-p", *(("-t", target + ".{right-of}") if target else ("-t", "{right-of}")), "#{pane_id}")
+    if r.returncode == 0 and r.stdout.strip():
+        return r.stdout.strip()
+    return None
+
+
+def send(path):
+    global pane
+    for _ in range(2):
+        if pane is None:
+            pane = find_pane()
+        if pane is None:
+            tmux("display-message", "r-tmux-send: no radian pane found (start with r-workspace)")
+            return
+        r = tmux("load-buffer", "-b", BUF, path, ";",
+                 "paste-buffer", "-p", "-d", "-b", BUF, "-t", pane, ";",
+                 "send-keys", "-t", pane, "Enter")
+        if r.returncode == 0:
+            return
+        pane = None  # pane gone: look it up again once
+    tmux("display-message", "r-tmux-send: could not send to the radian pane")
+
+
+def drain():
+    # Send every spooled file in sequence order, then delete it.
+    names = sorted((int(m.group(1)), n) for n in os.listdir(spool)
+                   if (m := NAME_RE.match(n)))
+    for _, n in names:
+        p = os.path.join(spool, n)
+        try:
+            send(p)
+        finally:
+            try:
+                os.unlink(p)
+            except FileNotFoundError:
+                pass
+
+
+def main():
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # run the cleanup below
+    signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))
+    libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+    fd = libc.inotify_init1(IN_CLOEXEC)
+    if fd < 0:
+        sys.exit("inotify_init1 failed")
+    if libc.inotify_add_watch(fd, spool.encode(), IN_CLOSE_WRITE | IN_MOVED_TO) < 0:
+        sys.exit("inotify_add_watch failed")
+    drain()  # files written before the watch existed
+    try:
+        while True:
+            ready, _, _ = select.select([fd], [], [], 1.0)
+            if os.getppid() != parent or not os.path.isdir(spool):
+                break
+            if not ready:
+                continue
+            data = os.read(fd, 65536)
+            hit = False
+            i = 0
+            while i < len(data):
+                _wd, _mask, _cookie, ln = struct.unpack_from("iIII", data, i)
+                name = data[i + 16:i + 16 + ln].rstrip(b"\0").decode(errors="replace")
+                i += 16 + ln
+                if NAME_RE.match(name):
+                    hit = True
+            if hit:
+                drain()
+    finally:
+        shutil.rmtree(spool, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()
