@@ -211,7 +211,18 @@ a dark theme (Argonaut) and a light theme (Solarized Light).
 |---|---|
 | ![Dark terminal theme](docs/theme-dark.png) | ![Light terminal theme](docs/theme-light.png) |
 
-This does not cover tmux. The pane borders and the status bar use the colors in your `~/.tmux.conf`.
+The installer does not change tmux colors. The pane borders and the status bar use the colors in
+your own `~/.tmux.conf`. To make tmux follow the terminal theme too, use color names there, not hex values:
+
+```tmux
+set -g status-style "bg=black,fg=brightwhite"
+set -g pane-border-style "fg=brightblack"
+set -g pane-active-border-style "fg=green"
+setw -g window-status-current-style "bg=yellow,fg=black,bold"
+```
+
+tmux knows `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, the same names
+with `bright` in front (`brightblack` …), and `default`.
 
 ### R syntax colors
 
