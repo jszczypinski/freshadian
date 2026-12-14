@@ -36,9 +36,9 @@ as the R console and tmux for the layout.
 | VisiData | 3.5 | Optional: `View()` and Alt+V |
 | R package `httpgd` | 3.0.0 | Optional: plots in the browser |
 
-The setup was built and tested on Linux under WSL2 (Windows 11), with the Alacritty terminal.
+The setup was built and tested on Ubuntu 26.04 under WSL2 (Windows 11), with the Alacritty terminal.
 It also expects to work on plain Linux. On Linux, the plot page opens with `xdg-open` instead of
-`explorer.exe`. The setup was not tested on macOS.
+`explorer.exe`. The setup was not tested on other Linux distros or macOS.
 
 ## Install
 
