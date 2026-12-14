@@ -24,10 +24,13 @@ RDIR=$(radian_dir "$@")
 # library warns, then uses X11. Starting with X11 at once removes the warning.
 FRESH="env -u WAYLAND_DISPLAY fresh"
 
-# Let Ctrl+Enter reach Fresh through tmux.
-tmux_keys() {
-  tmux set-option -s extended-keys on
-  tmux set-option -sa terminal-features ',*:extkeys'
+# Ctrl+Enter reaches Fresh only with tmux's extended-keys. install.sh sets it in ~/.tmux.conf.
+# This script only reads it, and does not change the tmux server.
+check_keys() {
+  if [ "$(tmux show-options -sv extended-keys 2>/dev/null)" = "off" ]; then
+    echo "r-workspace: tmux extended-keys is off, so Ctrl+Enter may not reach Fresh." >&2
+    echo "  Run: tmux source-file ~/.tmux.conf   (after ./install.sh)" >&2
+  fi
 }
 
 if [ -n "$TMUX" ]; then
@@ -41,7 +44,7 @@ else
   fi
 fi
 
-tmux_keys
+check_keys
 RPANE=$(tmux split-window -h -d -P -F '#{pane_id}' -t "$WIN" -c "$RDIR" -l 45%)
 tmux set-option -w -t "$WIN" @r_pane "$RPANE"
 tmux send-keys -t "$RPANE" radian Enter

@@ -6,7 +6,8 @@
 # An existing file that differs is first moved to <file>.bak.<timestamp>.
 #
 # Files that may also hold your own settings are merged, not replaced:
-#   ~/.Rprofile, ~/.radian_profile, ~/.visidatarc   a marked block "# >>> fresh_radian_setup >>>"
+#   ~/.Rprofile, ~/.radian_profile, ~/.visidatarc,
+#   ~/.tmux.conf                                    a marked block "# >>> fresh_radian_setup >>>"
 #                                                   is added or updated. Your other lines stay.
 #   ~/.config/fresh/config.json                     only this setup's keys are added or changed.
 # Before a merged file changes, it is copied to <file>.bak.<timestamp>.
@@ -63,6 +64,7 @@ merge() {
 merge block radian/radian_profile "$HOME/.radian_profile"
 merge block r/Rprofile            "$HOME/.Rprofile"
 merge block visidata/visidatarc   "$HOME/.visidatarc"
+merge block tmux/tmux.conf        "$HOME/.tmux.conf"
 merge fresh-json fresh/config.r-workspace.json "$HOME/.config/fresh/config.json" "$HOME"
 
 say "Installing the radian color style:"
@@ -80,4 +82,5 @@ say ""
 say "Done. Next steps:"
 say "  1. Optional, for plots: in R, install.packages(\"httpgd\")"
 say "  2. Optional, for View(): pipx install visidata"
-say "  3. Start the workspace: r-workspace path/to/file.R"
+say "  3. If tmux is running, load the new settings: tmux source-file ~/.tmux.conf"
+say "  4. Start the workspace: r-workspace path/to/file.R"

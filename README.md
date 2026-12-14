@@ -72,7 +72,7 @@ Files that may also hold your own settings are merged, not replaced:
 
 | File | How the installer changes it |
 |---|---|
-| `~/.Rprofile`, `~/.radian_profile`, `~/.visidatarc` | It adds a marked block at the end, or updates the block if it exists. Your other lines stay as they are. |
+| `~/.Rprofile`, `~/.radian_profile`, `~/.visidatarc`, `~/.tmux.conf` | It adds a marked block at the end, or updates the block if it exists. Your other lines stay as they are. |
 | `~/.config/fresh/config.json` | It adds or changes only this setup's keys (keybindings, theme, R grammar, LSP setting, editor background). |
 
 The marked block looks like this:
@@ -163,7 +163,9 @@ A POSIX shell script. It does these steps:
 1. It opens a tmux window with Fresh.
 2. It splits the window: radian gets the right 45%.
 3. It stores the radian pane id in the tmux window option `@r_pane`.
-4. It turns on tmux `extended-keys`, so that Ctrl+Enter can reach Fresh.
+4. It checks tmux's `extended-keys` option. If the option is off, it shows a hint.
+   It does not change the tmux server. The installer sets the option in `~/.tmux.conf`,
+   so that Ctrl+Enter can reach Fresh.
 
 It starts Fresh without `WAYLAND_DISPLAY`. On WSLg, Fresh's clipboard library otherwise
 writes a warning on each copy, before it falls back to the X11 clipboard.
@@ -257,6 +259,7 @@ So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has s
 | `r/rwork.R` | `~/.config/r-workspace/rwork.R` | `View()`, `plots()`, plot device |
 | `r/Rprofile` | block in `~/.Rprofile` | Loads `rwork.R` in plain R |
 | `visidata/visidatarc` | block in `~/.visidatarc` | VisiData look and R column types |
+| `tmux/tmux.conf` | block in `~/.tmux.conf` | `extended-keys`, so Ctrl+Enter reaches Fresh |
 | `install.sh` | | Installer |
 | `scripts/merge_config.py` | | Merges settings into your config files (used by `install.sh`) |
 
@@ -275,13 +278,8 @@ So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has s
   an `else` on the next line, or a pipe at the start of the next line. Select the code in these cases.
 - **Ctrl+Enter depends on the terminal.** Many terminals send Ctrl+Enter as a plain line feed,
   which Fresh sees as Ctrl+J. That is why Ctrl+J is also bound. So Ctrl+J cannot do anything else in Fresh.
-- **The launcher changes a tmux server option.** It turns on `extended-keys` for the whole tmux server
-  each time it runs. To keep it in one place, put this in `~/.tmux.conf` and remove `tmux_keys` from the launcher:
-
-  ```tmux
-  set -s extended-keys on
-  set -as terminal-features ',*:extkeys'
-  ```
+- **tmux reads `~/.tmux.conf` only when it starts.** After the install, run `tmux source-file ~/.tmux.conf`
+  in a running tmux, or start a new tmux server. Until then, Ctrl+Enter may not reach Fresh.
 
 - **Fresh needs an absolute grammar path.** Fresh 0.5.10 does not expand `~` in
   `languages.r.textmate_grammar`. With `~`, it uses its built-in R grammar. The installer writes
