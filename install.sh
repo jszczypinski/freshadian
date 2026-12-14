@@ -1,7 +1,15 @@
 #!/bin/sh
 # install.sh: install the Fresh + radian + tmux R workspace into $HOME.
 # Usage: ./install.sh [--dry-run]
-# Each existing file that differs is first moved to <file>.bak.<timestamp>.
+#
+# Files that belong only to this setup (launcher, plugin, grammar, theme, rwork.R ...) are copied.
+# An existing file that differs is first moved to <file>.bak.<timestamp>.
+#
+# Files that may also hold your own settings are merged, not replaced:
+#   ~/.Rprofile, ~/.radian_profile, ~/.visidatarc   a marked block "# >>> fresh_radian_setup >>>"
+#                                                   is added or updated. Your other lines stay.
+#   ~/.config/fresh/config.json                     only this setup's keys are added or changed.
+# Before a merged file changes, it is copied to <file>.bak.<timestamp>.
 set -eu
 
 REPO=$(cd "$(dirname "$0")" && pwd)
@@ -43,42 +51,19 @@ put fresh/grammars/R.sublime-syntax       "$HOME/.config/fresh/grammars/R.sublim
 put fresh/themes/terminal-r.json          "$HOME/.config/fresh/themes/terminal-r.json"
 put radian/fresh-r-style/pyproject.toml   "$HOME/.config/radian/fresh-r-style/pyproject.toml"
 put radian/fresh-r-style/fresh_r_style/__init__.py "$HOME/.config/radian/fresh-r-style/fresh_r_style/__init__.py"
-put radian/radian_profile                 "$HOME/.radian_profile"
 put r/rwork.R                             "$HOME/.config/r-workspace/rwork.R"
-put r/Rprofile                            "$HOME/.Rprofile"
-put visidata/visidatarc                   "$HOME/.visidatarc"
 
-say "Merging Fresh settings into ~/.config/fresh/config.json:"
-CFG="$HOME/.config/fresh/config.json"
-if [ "$DRY" = 1 ]; then
-  say "  would merge fresh/config.r-workspace.json (backup first if the file exists)"
-else
-  mkdir -p "$(dirname "$CFG")"
-  [ -f "$CFG" ] && cp "$CFG" "$CFG.bak.$TS" && say "  backup     $CFG -> $CFG.bak.$TS"
-  python3 -I - "$REPO/fresh/config.r-workspace.json" "$CFG" "$HOME" <<'EOF'
-import json, os, sys
-snippet_path, cfg_path, home = sys.argv[1:4]
-snip = json.loads(open(snippet_path).read().replace("{{HOME}}", home))
-cfg = json.load(open(cfg_path)) if os.path.exists(cfg_path) else {"version": 4}
-cfg["theme"] = snip["theme"]
-# Keybindings: replace any binding on the same key and modifiers.
-keys = {(b["key"], tuple(sorted(b.get("modifiers", [])))) for b in snip["keybindings"]}
-cfg["keybindings"] = [b for b in cfg.get("keybindings", [])
-                      if (b.get("key"), tuple(sorted(b.get("modifiers", [])))) not in keys] + snip["keybindings"]
-cfg.setdefault("languages", {}).setdefault("r", {}).update(snip["languages"]["r"])
-lsp_r = cfg.setdefault("lsp", {}).setdefault("r", {})
-ex = lsp_r.setdefault("except_features", [])
-for f in snip["lsp"]["r"]["except_features"]:
-    if f not in ex:
-        ex.append(f)
-# Editor: terminal background, no "~" marks (Fresh draws them in a fixed grey).
-cfg.setdefault("editor", {}).update(snip.get("editor", {}))
-with open(cfg_path, "w") as fp:
-    json.dump(cfg, fp, indent=2)
-    fp.write("\n")
-print("  merged     " + cfg_path)
-EOF
-fi
+say "Merging settings into your config files:"
+# merge MODE SRC DST [HOME]: see scripts/merge_config.py
+merge() {
+  mode="$1"; src="$REPO/$2"; shift 2
+  if [ "$DRY" = 1 ]; then set -- "$@" --dry-run; fi
+  python3 -I "$REPO/scripts/merge_config.py" "$mode" "$src" "$@" --backup-suffix ".bak.$TS"
+}
+merge block radian/radian_profile "$HOME/.radian_profile"
+merge block r/Rprofile            "$HOME/.Rprofile"
+merge block visidata/visidatarc   "$HOME/.visidatarc"
+merge fresh-json fresh/config.r-workspace.json "$HOME/.config/fresh/config.json" "$HOME"
 
 say "Installing the radian color style:"
 if [ "$DRY" = 1 ]; then

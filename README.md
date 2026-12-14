@@ -65,12 +65,30 @@ It also expects to work on plain Linux. On Linux, the plot page opens with `xdg-
 
 5. Open a new terminal, or make sure `~/.local/bin` is on your `PATH`.
 
-The installer copies each file to its place in your home folder (see [Files](#files)).
-If a file already exists and differs, the installer first moves it to `<file>.bak.<timestamp>`.
-It does not overwrite your Fresh `config.json`. It merges only the R workspace settings into it.
+The installer copies the files that belong only to this setup (launcher, plugin, grammar, theme,
+`rwork.R`). If such a file already exists and differs, the installer first moves it to `<file>.bak.<timestamp>`.
 
-**Note:** the installer replaces `~/.Rprofile`, `~/.radian_profile` and `~/.visidatarc`.
-If you have your own settings in these files, copy them back from the `.bak` files.
+Files that may also hold your own settings are merged, not replaced:
+
+| File | How the installer changes it |
+|---|---|
+| `~/.Rprofile`, `~/.radian_profile`, `~/.visidatarc` | It adds a marked block at the end, or updates the block if it exists. Your other lines stay as they are. |
+| `~/.config/fresh/config.json` | It adds or changes only this setup's keys (keybindings, theme, R grammar, LSP setting, editor background). |
+
+The marked block looks like this:
+
+```r
+# >>> fresh_radian_setup >>>
+# This block is managed by fresh_radian_setup/install.sh. Edits inside it are replaced on the next install.
+...
+# <<< fresh_radian_setup <<<
+```
+
+- Put your own settings outside the block. The installer replaces any edit inside it.
+- The block is at the end of the file, so it runs last. If your own lines set the same option, the block's value applies.
+- A file is written only if its content changes. Before a change, the installer copies the file to `<file>.bak.<timestamp>`.
+- Files from an earlier version of this installer (full copies, without markers) are replaced by the block.
+- To remove the setup from one of these files, delete the block, including both marker lines.
 
 ## Use
 
@@ -234,12 +252,13 @@ So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has s
 | `fresh/grammars/R.sublime-syntax` | `~/.config/fresh/grammars/` | R grammar |
 | `fresh/themes/terminal-r.json` | `~/.config/fresh/themes/` | Fresh theme |
 | `fresh/config.r-workspace.json` | merged into `~/.config/fresh/config.json` | Keys, theme, grammar, LSP setting, terminal background |
-| `radian/radian_profile` | `~/.radian_profile` | radian colors, Alt+-, loads `rwork.R` |
+| `radian/radian_profile` | block in `~/.radian_profile` | radian colors, Alt+-, loads `rwork.R` |
 | `radian/fresh-r-style/` | `~/.config/radian/fresh-r-style/` | Pygments style for radian, installed into radian's environment |
 | `r/rwork.R` | `~/.config/r-workspace/rwork.R` | `View()`, `plots()`, plot device |
-| `r/Rprofile` | `~/.Rprofile` | Loads `rwork.R` in plain R |
-| `visidata/visidatarc` | `~/.visidatarc` | VisiData look and R column types |
+| `r/Rprofile` | block in `~/.Rprofile` | Loads `rwork.R` in plain R |
+| `visidata/visidatarc` | block in `~/.visidatarc` | VisiData look and R column types |
 | `install.sh` | | Installer |
+| `scripts/merge_config.py` | | Merges settings into your config files (used by `install.sh`) |
 
 ## Settings
 
