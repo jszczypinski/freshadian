@@ -6,7 +6,9 @@
     { "key": "j", "modifiers": ["ctrl"], "action": "r_tmux_send" },
     { "key": "-", "modifiers": ["alt"], "action": "r_insert_assign" },
     { "key": "v", "modifiers": ["alt"], "action": "r_view_object" },
-    { "key": "g", "modifiers": ["alt"], "action": "r_show_plots" }
+    { "key": "g", "modifiers": ["alt"], "action": "r_show_plots" },
+    { "key": "Home", "modifiers": ["shift"], "action": "select_document_start" },
+    { "key": "End", "modifiers": ["shift"], "action": "select_document_end" }
   ],
   "languages": {
     "r": {

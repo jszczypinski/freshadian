@@ -110,6 +110,8 @@ radian starts in the dir of the file or in the dir you give.
 | Alt+- | Insert ` <- ` (also in radian)|
 | Alt+V | Open the object under the cursor (or the selection) in VisiData |
 | Alt+G | Open the plot page in the browser |
+| Shift+Home | Select from the cursor to the start of the file |
+| Shift+End | Select from the cursor to the end of the file |
 
 ### Ctrl+Enter
 
