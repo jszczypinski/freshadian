@@ -123,6 +123,8 @@ Without a selection, Ctrl+Enter sends the statement on the cursor line. The curs
 - Statements on the same line, such as `a <- 1; b <- 2`, are sent together.
 - After a send, the cursor moves to the start of the next line with code. Blank lines and comment lines are skipped.
 - On a blank line or a comment line, Ctrl+Enter sends the next statement below.
+- In `.Rmd` and `.qmd` files, only the code in R chunks (`` ```{r} ``) counts. In prose or in a chunk of another language,
+  Ctrl+Enter sends the first statement of the next R chunk.
 - With a selection, Ctrl+Enter sends the selection and moves the cursor to its end.
 
 ### Data: `View()` and Alt+V

@@ -31,7 +31,7 @@ async function findPane(): Promise<string | null> {
   const stored = await tmux(["show-option", "-wqv", "@r_pane"]);
   if (stored.ok && stored.out) return stored.out;
   const right = await tmux(["display-message", "-p", "-t", "{right-of}", "#{pane_id}"]);
-  return right.ok && right.out ? right.out : null;
+  return right.ok && right.out && right.out !== editor.getEnv("TMUX_PANE") ? right.out : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -261,12 +261,13 @@ function utf8Len(s: string): number {
   return n;
 }
 
-// Cache of the last buffer read: its text, its lines, its scan and the byte offsets of its lines.
+// A part of the buffer that holds only R code: an R chunk of an .Rmd or .qmd file, or a whole R file.
+// Each one has its own scan, so prose and an open bracket in another chunk have no effect.
+interface Chunk { from: number; src: string; lineCount: number; scan: Scan | null }
+
+// Cache of the last buffer read: its text as lines, its R chunks and the byte offsets of its lines.
 // Any edit of the buffer drops it, so a press without an edit before it awaits nothing.
-interface Doc {
-  id: number; length: number; src: string; lines: string[];
-  scan: Scan | null; byteStart: number[];
-}
+interface Doc { id: number; length: number; lines: string[]; chunks: Chunk[]; byteStart: number[] }
 let doc: Doc | null = null;
 let edits = 0;   // a read that overlaps an edit is not cached
 
@@ -280,11 +281,32 @@ for (const ev of ["after_insert", "after_delete", "buffer_modified", "after_file
   editor.on(ev, "r_drop_doc");
 }
 
+// The R chunks of an R Markdown or Quarto file: the lines between ```{r ...} and its closing fence.
+// Other fenced blocks are skipped, so a ```{r} shown inside a longer fence is not a chunk.
+function findChunks(lines: string[]): Chunk[] {
+  const chunks: Chunk[] = [];
+  for (let k = 0; k < lines.length; k++) {
+    const open = /^\s*(`{3,}|~{3,})\s*(.*)$/.exec(lines[k].trimEnd());
+    if (!open || (open[1][0] === "`" && open[2].includes("`"))) continue;   // ```x``` is inline code
+    const from = k + 1;
+    const isClose = (s: string) => s.length >= open[1].length && s === open[1][0].repeat(s.length);
+    for (k = from; k < lines.length && !isClose(lines[k].trim());) k++;
+    if (/^\{\s*r\s*[\s,}]/i.test(open[2])) {
+      chunks.push({ from, src: lines.slice(from, k).join("\n"), lineCount: k - from, scan: null });
+    }
+  }
+  return chunks;
+}
+
 async function readDoc(info: BufferInfo): Promise<Doc> {
   if (doc && doc.id === info.id && doc.length === info.length) return doc;
   const at = edits;
   const src = await editor.getBufferText(info.id);
-  const d: Doc = { id: info.id, length: info.length, src, lines: src.split("\n"), scan: null, byteStart: [0] };
+  const lines = src.split("\n");
+  const chunks = /\.(rmd|qmd)$/i.test(info.path)
+    ? findChunks(lines)
+    : [{ from: 0, src, lineCount: lines.length, scan: null }];
+  const d: Doc = { id: info.id, length: info.length, lines, chunks, byteStart: [0] };
   if (at === edits) doc = d;
   return d;
 }
@@ -394,23 +416,36 @@ async function sendAtCursor(): Promise<void> {
     } else if (cur.line !== null) {
       const d = await readDoc(info);
       const all = d.lines;
-      const sc = d.scan ??= scanR(d.src);
-      sc.scanTo(cur.line);
-      const pick = pickStatement(sc, cur.line);
+      // The chunk that holds the cursor, else the first one below it that has code.
+      let at = d.chunks.findIndex((c) => cur.line! < c.from + c.lineCount);
+      let pick: { from: number; to: number } | null = null;
+      for (; at >= 0 && at < d.chunks.length; at++) {
+        const c = d.chunks[at];
+        const line = Math.max(cur.line - c.from, -1);   // -1: the cursor is above the chunk
+        c.scan ??= scanR(c.src);
+        c.scan.scanTo(line);
+        pick = pickStatement(c.scan, line);
+        if (pick) break;
+      }
       if (!pick) {
         editor.setStatus("r-tmux-send: no more code below the cursor");
         return;
       }
-      text = statementText(d.src, sc, pick.from, pick.to);
-      const endLine = pick.to;
+      const c = d.chunks[at];
+      const sc = c.scan!;
+      text = statementText(c.src, sc, pick.from, pick.to);
+      const endLine = c.from + pick.to;
 
-      // Cursor: start of the next line with code (skips blank and comment lines).
+      // Cursor: start of the next line with code (skips blank lines, comment lines and prose).
       // No code below: the line after the statement, so a further press does not send it again.
       // Last line of the file: end of that line.
-      let next = endLine + 1;
-      const hasCode = (k: number) => k <= sc.scanned ? sc.code[k] : !/^\s*(#|$)/.test(all[k]);
-      while (next < all.length && !hasCode(next)) next++;
-      const pos = next < all.length
+      const hasCode = (k: number) => k - c.from <= sc.scanned ? sc.code[k - c.from] : !/^\s*(#|$)/.test(all[k]);
+      let next = -1;
+      for (let j = at; j < d.chunks.length && next < 0; j++) {
+        const { from, lineCount } = d.chunks[j];
+        for (let k = j === at ? endLine + 1 : from; k < from + lineCount && next < 0; k++) if (hasCode(k)) next = k;
+      }
+      const pos = next >= 0
         ? lineByte(d, next)
         : endLine + 1 < all.length
           ? lineByte(d, endLine + 1)
