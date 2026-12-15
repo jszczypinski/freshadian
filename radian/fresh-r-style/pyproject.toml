@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "fresh-r-style"
 version = "0.1.0"
-description = "Pygments style for radian with the colors of Fresh's tokyo-night theme"
+description = "Pygments style for radian with the colors of the Fresh theme"
 requires-python = ">=3.8"
 dependencies = ["pygments"]
 

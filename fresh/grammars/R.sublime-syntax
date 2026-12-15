@@ -3,7 +3,7 @@
 # R grammar for Fresh. A Fresh theme has only a few color keys, and Fresh chooses the key from the
 # scope. So some scopes here are chosen for their key:
 #   entity.other.attribute-name -> "attribute": function, library(), return(), escapes, roxygen tags.
-#                                  tokyo-night does not set it, so they get the color of constants.
+#                                  A theme without it gives them the color of constants.
 #   variable.language           -> "variable_builtin": names of arguments and parameters
 #   entity.name.type            -> "type": pkg in pkg::f
 name: R (custom)

@@ -1,9 +1,13 @@
-"""Pygments style for radian, with the colors of Fresh's built-in theme tokyo-night.
+"""Pygments style for radian, with the colors of the Fresh theme.
+
+The Fresh plugin r-theme-colors writes the colors to ~/.config/r-workspace/palette.json. radian reads
+them when it starts. Without that file, radian keeps the default colors of prompt_toolkit and Pygments.
 
 radian draws its prompt with prompt_toolkit. prompt_toolkit adds its own default colors (a grey
 completion menu, green built-in names, and more). When radian loads this style,
 _use_theme_colors() replaces those defaults. It changes nothing outside radian.
 """
+import json
 import os
 import re
 import sys
@@ -11,26 +15,44 @@ import sys
 from pygments.style import Style
 from pygments.token import Comment, Keyword, Name, Number, Operator, Punctuation, String, Token
 
-BG, FG, DIM = "#1a1b26", "#c0caf5", "#565f89"
-MENU_BG, MENU_SELECTED_BG = "#1f2335", "#3d59a1"
+try:
+    with open(os.path.expanduser("~/.config/r-workspace/palette.json"), encoding="utf-8") as _fp:
+        _PALETTE = json.load(_fp)
+except (OSError, ValueError):
+    _PALETTE = {}
+
+_ANSI = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "gray", "brightblack", "brightred",
+         "brightgreen", "brightyellow", "brightblue", "brightmagenta", "brightcyan", "white"]
+
+
+def _c(key):
+    """Color for Pygments: "#rrggbb", "ansiblue" or "" (terminal default)."""
+    color = _PALETTE.get(key, "")
+    if color.isdigit():
+        return "ansi" + _ANSI[int(color)] if int(color) < 16 else ""
+    return color
+
+
+def _bg(key):
+    return "bg:" + (_c(key) or "default")
 
 
 class FreshRStyle(Style):
     name = "fresh-r"
-    background_color = BG
+    background_color = _c("bg")
     styles = {
-        Token: FG,
-        Comment: DIM,
-        Keyword: "#bb9af7",            # if, for. Also function: radian's lexer does not split them.
-        Keyword.Constant: "#ff9e64",
-        Keyword.Type: "#7aa2f7",       # c, list, data.frame
-        Keyword.Pseudo: "#7aa2f7",     # a call: name(
-        Keyword.Namespace: "#ff9e64",  # library, require, source
-        Name: FG,
-        Number: "#ff9e64",
-        String: "#9ece6a",
-        Operator: "#89ddff",
-        Punctuation: "#a9b1d6",
+        Token: _c("fg"),
+        Comment: _c("comment"),
+        Keyword: _c("keyword"),              # if, for. Also function: radian's lexer does not split them.
+        Keyword.Constant: _c("constant"),
+        Keyword.Type: _c("function"),        # c, list, data.frame
+        Keyword.Pseudo: _c("function"),      # a call: name(
+        Keyword.Namespace: _c("attribute"),  # library, require, source
+        Name: _c("variable"),
+        Number: _c("number"),
+        String: _c("string"),
+        Operator: _c("operator"),
+        Punctuation: _c("punctuation_bracket"),
     }
 
 
@@ -38,7 +60,7 @@ _HEX = re.compile(r"\s*(?:fg:|bg:)?#[0-9a-fA-F]{3,6}\b")
 
 
 def _use_theme_colors():
-    if "radian" not in sys.modules:
+    if "radian" not in sys.modules or not _PALETTE:
         return
     try:
         from prompt_toolkit.output import ColorDepth
@@ -49,11 +71,13 @@ def _use_theme_colors():
     # prompt_toolkit uses 256 colors by default. The exact theme colors need 24 bits.
     if os.environ.get("COLORTERM") in ("truecolor", "24bit"):
         Vt100_Output.get_default_color_depth = lambda self: self.default_color_depth or ColorDepth.DEPTH_24_BIT
-    menu = f"bg:{MENU_BG} {FG}"
-    selected = f"bg:{MENU_SELECTED_BG} {FG} noreverse bold"
+    menu = f"{_bg('menu_bg')} {_c('menu_fg')}"
+    match = _bg("menu_selected_bg")
+    selected = f"{match} {_c('menu_selected_fg')} noreverse bold"
+    dim = _c("comment")
     ui = {
-        "matching-bracket.other": f"bg:{MENU_SELECTED_BG}",
-        "matching-bracket.cursor": f"bg:{MENU_SELECTED_BG} bold",
+        "matching-bracket.other": match,
+        "matching-bracket.cursor": match + " bold",
         "completion-toolbar": menu,
         "completion-toolbar.arrow": menu + " bold",
         "completion-toolbar.completion": menu,
@@ -63,14 +87,14 @@ def _use_theme_colors():
         "completion-menu.meta.completion": menu,
         "completion-menu.meta.completion.current": selected,
         "completion-menu.multi-column-meta": menu,
-        "readline-like-completions.completion fuzzymatch.outside": DIM,
-        "scrollbar.background": f"bg:{MENU_BG}",
-        "scrollbar.button": f"bg:{DIM}",
-        "auto-suggestion": DIM,
-        "trailing-whitespace": DIM,
-        "tab": DIM,
-        "aborting": DIM + " bg:default noreverse noitalic nounderline noblink",
-        "exiting": DIM + " bg:default noreverse noitalic nounderline noblink",
+        "readline-like-completions.completion fuzzymatch.outside": dim,
+        "scrollbar.background": _bg("menu_bg"),
+        "scrollbar.button": _bg("comment"),
+        "auto-suggestion": dim,
+        "trailing-whitespace": dim,
+        "tab": dim,
+        "aborting": dim + " bg:default noreverse noitalic nounderline noblink",
+        "exiting": dim + " bg:default noreverse noitalic nounderline noblink",
     }
     for name in ("PROMPT_TOOLKIT_STYLE", "WIDGETS_STYLE"):
         rules = getattr(d, name, None)

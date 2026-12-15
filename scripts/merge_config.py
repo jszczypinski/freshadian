@@ -71,7 +71,7 @@ def merge_block(src, dst, dry, suffix):
 def merge_fresh_json(snippet, dst, home, dry, suffix):
     snip = json.loads(read(snippet).replace("{{HOME}}", home))
     cfg = json.loads(read(dst)) if os.path.exists(dst) else {"version": 4}
-    cfg["theme"] = snip["theme"]
+    cfg.setdefault("theme", snip["theme"])   # keep the theme that the user has
     # Keybindings: replace any binding on the same key and modifiers, keep the rest.
     keys = {(b["key"], tuple(sorted(b.get("modifiers", [])))) for b in snip["keybindings"]}
     kept = [b for b in cfg.get("keybindings", [])

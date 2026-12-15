@@ -1,5 +1,5 @@
 # ~/.visidatarc: VisiData for the terminal R workspace (opened by View() from rwork.R).
-# The colors are the ones of Fresh's built-in theme tokyo-night (see "Colors" below).
+# The colors are the ones of the Fresh theme (see "Colors" below).
 
 # No sidebar box, no menu bar, no message of the day (it is fetched from the internet).
 options.disp_sidebar = False
@@ -58,35 +58,48 @@ options.disp_keybot_sep = ' │ '
 options.disp_rowend_sep = ' '
 
 # --- Colors -----------------------------------------------------------------------------
-# VisiData knows only numbered colors (0-255). tmux lets a pane change its own numbers. So in tmux,
-# this file gives the theme colors to the numbers 240-249 of this pane. Other panes and the terminal
-# do not change. Outside tmux, the terminal's own colors are used.
-# VisiData runs this file so that a function sees only its own names. So the import is inside.
-# name: (theme color, terminal color)
+# The Fresh plugin r-theme-colors writes the colors of the Fresh theme to
+# ~/.config/r-workspace/palette.json. VisiData knows only numbered colors (0-255). tmux lets a pane
+# change its own numbers. So in tmux, this file gives the theme colors to the numbers from 240 of this
+# pane. Other panes and the terminal do not change. Outside tmux, or without palette.json, the
+# terminal's own colors are used.
+# VisiData runs this file so that a function sees only its own names. So the imports are inside.
+# name: (color in palette.json, terminal color)
 _roles = {
-    'dim': ('#565f89', '8'), 'header': ('#7aa2f7', 'blue'), 'key': ('#7dcfff', 'cyan'),
-    'selected': ('#9ece6a', 'green'), 'accent': ('#bb9af7', 'magenta'), 'number': ('#ff9e64', '11'),
-    'warning': ('#e0af68', 'yellow'), 'error': ('#f7768e', 'red'),
-    'menu': ('#1f2335', ''), 'cursor': ('#283457', ''),
+    'dim': ('comment', '8'), 'header': ('function', 'blue'), 'key': ('type', 'cyan'),
+    'selected': ('string', 'green'), 'accent': ('keyword', 'magenta'), 'number': ('number', '11'),
+    'warning': ('warning', 'yellow'), 'error': ('error', 'red'),
+    'menu': ('menu_bg', ''), 'cursor': ('selection', ''),
 }
 
 
-def _theme_colors(roles, fg, bg):
+def _theme_colors(roles):
     """{role: color number} after the pane's colors are set, or None."""
+    import json
     import os
     if not os.environ.get('TMUX'):
         return None
-    num = {role: str(240 + i) for i, role in enumerate(roles)}
-    seq = ''.join(f'\033]4;{num[r]};{color}\033\\' for r, (color, _) in roles.items())
-    seq += f'\033]10;{fg}\033\\\033]11;{bg}\033\\'   # default text and background
-    reset = ''.join(f'\033]104;{n}\033\\' for n in num.values()) + '\033]110\033\\\033]111\033\\'
-
-    def send(s):
-        with open('/dev/tty', 'w') as tty:
-            tty.write(s)
     try:
+        with open(os.path.expanduser('~/.config/r-workspace/palette.json'), encoding='utf-8') as fp:
+            palette = json.load(fp)
+        result, seq, reset = {}, '', ''
+        for n, (role, (key, _)) in enumerate(roles.items(), 240):
+            color = palette[key]
+            if color.startswith('#'):
+                seq += f'\033]4;{n};{color}\033\\'
+                reset += f'\033]104;{n}\033\\'
+                color = str(n)
+            result[role] = color   # a theme can also have a terminal color, or '' for the default
+        for code, key in ((10, 'fg'), (11, 'bg')):   # default text and background
+            if palette[key].startswith('#'):
+                seq += f'\033]{code};{palette[key]}\033\\'
+                reset += f'\033]{100 + code}\033\\'
+
+        def send(s):
+            with open('/dev/tty', 'w') as tty:
+                tty.write(s)
         send(seq)
-    except OSError:
+    except (OSError, ValueError, KeyError):
         return None
 
     # If you start vd from a shell, the shell gets its colors back. VisiData calls this
@@ -94,14 +107,13 @@ def _theme_colors(roles, fg, bg):
     @VisiData.before
     def killLeftoverProcesses(vd):
         send(reset)
-    return num
+    return result
 
 
-_num = _theme_colors(_roles, '#c0caf5', '#1a1b26')
-_c = _num or dict(zip(_roles, (v[1] for v in _roles.values())))
+_c = _theme_colors(_roles) or dict(zip(_roles, (v[1] for v in _roles.values())))
 # Highlighted text: a theme background, or the terminal's foreground and background swapped.
-_cursor = f'on {_c["cursor"]}' if _num else 'reverse'
-_menu = f'on {_c["menu"]}' if _num else 'reverse'
+_cursor = f'on {_c["cursor"]}' if _c['cursor'] else 'reverse'
+_menu = f'on {_c["menu"]}' if _c['menu'] else 'reverse'
 
 # Table
 options.color_default = ''

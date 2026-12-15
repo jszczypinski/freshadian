@@ -48,6 +48,7 @@ say "Installing files:"
 put bin/r-workspace                       "$HOME/.local/bin/r-workspace" 755
 put bin/fresh-r-send-helper               "$HOME/.local/bin/fresh-r-send-helper" 755
 put fresh/plugins/r-tmux-send.ts          "$HOME/.config/fresh/plugins/r-tmux-send.ts"
+put fresh/plugins/r-theme-colors.ts       "$HOME/.config/fresh/plugins/r-theme-colors.ts"
 put fresh/grammars/R.sublime-syntax       "$HOME/.config/fresh/grammars/R.sublime-syntax"
 put radian/fresh-r-style/pyproject.toml   "$HOME/.config/radian/fresh-r-style/pyproject.toml"
 put radian/fresh-r-style/fresh_r_style/__init__.py "$HOME/.config/radian/fresh-r-style/fresh_r_style/__init__.py"
