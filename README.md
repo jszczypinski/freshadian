@@ -9,7 +9,7 @@ as the R console and tmux for the layout.
 - Alt+V opens the data frame under the cursor in [VisiData](https://www.visidata.org),
   in a tmux pane below the editor.
 - Plots go to an [httpgd](https://github.com/nx10/httpgd) page in the browser, with plot history.
-- Fresh, radian and VisiData use the terminal's own colors. 
+- Fresh, radian and VisiData use the terminal's own colors.
 
 ![Fresh, radian and VisiData in one tmux window](docs/visidata-view.png)
 
@@ -29,12 +29,12 @@ as the R console and tmux for the layout.
 | Program | Tested version | Needed for |
 |---|---|---|
 | [Fresh](https://github.com/sinelaw/fresh) | 0.5.10 | Editor. Plugins are TypeScript. |
-| tmux | 3.6 | Layout and sending code |
-| radian | 0.8.0 (installed with pipx) | R console |
-| R | 4.6.2 | |
-| Python 3 | 3.14 | Send helper (standard library only) |
-| VisiData | 3.5 | Optional: `View()` and Alt+V |
-| R package `httpgd` | 3.0.0 | Optional: plots in the browser |
+| [tmux](https://github.com/tmux/tmux) | 3.6 | Layout and sending code |
+| [radian](https://github.com/randy3k/radian) | 0.8.0 (installed with pipx) | R console |
+| [R](https://www.r-project.org) | 4.6.2 | |
+| [Python 3](https://www.python.org) | 3.14 | Send helper (standard library only) |
+| [VisiData](https://www.visidata.org) | 3.5 | Optional: `View()` and Alt+V |
+| R package [`httpgd`](https://github.com/nx10/httpgd) | 3.0.0 | Optional: plots in the browser |
 
 The setup was built and tested on Ubuntu 26.04 under WSL2 (Windows 11), with the Alacritty terminal.
 It also expects to work on plain Linux. On Linux, the plot page opens with `xdg-open` instead of
@@ -65,9 +65,10 @@ It also expects to work on plain Linux. On Linux, the plot page opens with `xdg-
 5. Open a new terminal, or make sure `~/.local/bin` is on your `PATH`.
 
 The installer copies the files that belong only to this setup (launcher, plugin, grammar, theme,
-`rwork.R`). **If the file already exists on your drive and differs, the installer makes a backup`<file>.bak.<timestamp>`.**
+`rwork.R`). **If the file already exists on your drive and differs, the installer makes a backup `<file>.bak.<timestamp>`.**
 
-Files that may also hold your own settings are merged, not replaced:
+Files that may also hold your own settings are merged, not replaced.
+Before the installer changes a merged file, it saves a copy as `<file>.bak.<timestamp>`:
 
 | File | How the installer changes it |
 |---|---|
@@ -85,7 +86,6 @@ The marked block looks like this:
 
 - Put your own settings outside the block. The installer replaces any edit inside it.
 - The block is added at the end of the file, so it runs last. Any options you set before it will be overwritten.
-w
 ## Use
 
 ### Start
@@ -178,7 +178,7 @@ It took about 130 ms with one tmux process per send. If the helper cannot start,
 
 The plugin finds the radian pane in `@r_pane`. If that option is not set, it uses the pane to the right of Fresh.
 
-### Colors: 
+### Colors: the terminal theme decides
 
 Every terminal theme defines 16 colors (black, red, green, yellow, blue, magenta, cyan, white
 and a bright variant of each) and a default foreground and background. Fresh, radian and
