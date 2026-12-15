@@ -33,72 +33,204 @@ async function findPane(): Promise<string | null> {
   return right.ok && right.out ? right.out : null;
 }
 
-// Net bracket depth of one line, and the index where its comment starts (-1: no comment).
-// Skips strings.
-function scanLine(line: string): { depth: number; comment: number } {
-  let depth = 0;
-  let quote: string | null = null;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (quote) {
-      if (c === "\\") i++;
-      else if (c === quote) quote = null;
-      continue;
+// ---------------------------------------------------------------------------
+// Statement finder for Ctrl+Enter. It scans the whole buffer once. It knows strings (also raw
+// strings and strings over several lines), comments, brackets, all R operators, and the keywords
+// that need a body (function, \(x), if, for, while, repeat, else).
+// A newline ends a statement only at statement level (top level or directly inside { }), and
+// only when the statement is complete: no open bracket, no operator or keyword at its end.
+
+interface Stmt {
+  startLine: number;
+  endLine: number;
+  block: number;     // id of the { } block that holds the statement (0: top level)
+  valid: boolean;    // false: shares a line with the { or the } of its block
+}
+// code[k]: line k holds code. The scan stops after line `scanned`, so later lines have no entry.
+interface Scan { stmts: Stmt[]; code: boolean[]; lineStart: number[]; scanned: number }
+interface Frame {
+  ch: string; header: boolean; id: number; openLine: number;
+  cur: Stmt | null; lastLine: number; members: Stmt[];
+}
+
+const OPS = ["<<-", "->>", ":::", "|>", "||", "&&", "<=", ">=", "==", "!=", "<-", "->", ":=", "::", "**", "=>"];
+const OP1 = "+-*/^<>!&|~?:$@=,\\";
+const HEADER_KW = new Set(["function", "if", "for", "while"]);
+// A character of a name: a letter, a digit, "." or "_". ASCII first, because a regex test per
+// character is slow in the plugin host.
+function isIdChar(c: string | undefined): boolean {
+  if (c === undefined) return false;
+  const k = c.charCodeAt(0);
+  if (k < 128) return (k >= 97 && k <= 122) || (k >= 65 && k <= 90) || (k >= 48 && k <= 57) || k === 46 || k === 95;
+  return /[\p{L}\p{N}]/u.test(c);
+}
+
+// The scan starts at line 1, because a string or a bracket can open on any line above the cursor.
+// It stops after the top-level statement that holds line `stop`, or the first one below it.
+function scanR(src: string, stop: number): Scan {
+  const lineStart = [0];
+  for (let i = 0; i < src.length; i++) if (src[i] === "\n") lineStart.push(i + 1);
+  const code: boolean[] = new Array(lineStart.length).fill(false);
+  const stmts: Stmt[] = [];
+  const top: Frame = { ch: "{", header: false, id: 0, openLine: -1, cur: null, lastLine: 0, members: [] };
+  const stack: Frame[] = [top];
+  let nextId = 1;
+  let line = 0;
+  let pending = false;   // the last token needs more code: an operator, a keyword, or a header's ( )
+  let prev = "";         // text of the last token
+  let topEnd = -1;       // last line of the last finished top-level statement
+  let scanned = lineStart.length - 1;
+
+  const block = (): Frame => {
+    for (let k = stack.length - 1; k > 0; k--) if (stack[k].ch === "{") return stack[k];
+    return top;
+  };
+  const finish = (f: Frame) => {
+    if (f.cur) { f.cur.endLine = f.lastLine; f.cur = null; if (f === top) topEnd = f.lastLine; }
+  };
+  const token = (fromLine: number, text: string, needsMore: boolean) => {
+    for (let k = fromLine; k <= line; k++) code[k] = true;
+    const f = block();
+    if (!f.cur) {
+      f.cur = { startLine: fromLine, endLine: line, block: f.id, valid: true };
+      stmts.push(f.cur);
+      f.members.push(f.cur);
     }
-    if (c === '"' || c === "'" || c === "`") quote = c;
-    else if (c === "#") return { depth, comment: i };
-    else if ("([{".includes(c)) depth++;
-    else if (")]}".includes(c)) depth--;
+    f.lastLine = line;
+    pending = needsMore;
+    prev = text;
+  };
+  // Index after a string that starts at i. Counts the newlines inside it.
+  const skipString = (i: number): number => {
+    const q = src[i];
+    for (let j = i + 1; j < src.length; j++) {
+      if (src[j] === "\\") j++;
+      else if (src[j] === q) return j + 1;
+      else if (src[j] === "\n") line++;
+    }
+    return src.length;
+  };
+  // Raw string r"(...)", R'[...]', r"--{...}--": index after it, or -1 if it is not one.
+  const skipRaw = (i: number): number => {
+    const q = src[i];
+    let k = i + 1;
+    while (src[k] === "-") k++;
+    const open = "([{".indexOf(src[k]);
+    if (open < 0) return -1;
+    const term = ")]}"[open] + "-".repeat(k - i - 1) + q;
+    const at = src.indexOf(term, k + 1);
+    const end = at < 0 ? src.length : at + term.length;
+    for (let j = i; j < end; j++) if (src[j] === "\n") line++;
+    return end;
+  };
+  const closeBlock = (f: Frame, closeLine: number) => {
+    finish(f);
+    for (const m of f.members) m.valid = m.startLine > f.openLine && m.endLine < closeLine;
+  };
+
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    const from = line;
+    if (c === "\n") {
+      const f = stack[stack.length - 1];
+      if (f.ch === "{" && !pending) finish(f);
+      if (stack.length === 1 && !top.cur && line >= stop && topEnd >= stop) { scanned = line; break; }
+      line++;
+      i++;
+    } else if (" \t\r\f".includes(c)) {
+      i++;
+    } else if (c === "#") {
+      while (i < src.length && src[i] !== "\n") i++;
+    } else if (c === '"' || c === "'" || c === "`") {
+      i = skipString(i);
+      token(from, "str", false);
+    } else if (isIdChar(c)) {
+      let j = i;
+      while (j < src.length && isIdChar(src[j])) j++;
+      const w = src.slice(i, j);
+      const raw = (w === "r" || w === "R") && (src[j] === '"' || src[j] === "'") ? skipRaw(j) : -1;
+      if (raw > 0) {
+        i = raw;
+        token(from, "str", false);
+      } else {
+        i = j;
+        token(from, w, HEADER_KW.has(w) || w === "repeat" || w === "else");
+      }
+    } else if ("([{".includes(c)) {
+      const header = c === "(" && (HEADER_KW.has(prev) || prev === "\\");
+      token(from, c, false);
+      stack.push({ ch: c, header, id: nextId++, openLine: line, cur: null, lastLine: line, members: [] });
+      i++;
+    } else if (")]}".includes(c)) {
+      let header = false;
+      if (stack.length > 1) {
+        const f = stack.pop() as Frame;
+        header = f.header;
+        if (f.ch === "{") closeBlock(f, line);
+      }
+      token(from, c, header);
+      i++;
+    } else if (c === ";") {
+      const f = stack[stack.length - 1];
+      if (f.ch === "{") finish(f);
+      pending = false;
+      prev = ";";
+      i++;
+    } else {
+      let op = "";
+      if (c === "%") {
+        const k = src.indexOf("%", i + 1);
+        const nl = src.indexOf("\n", i + 1);
+        op = k > 0 && (nl < 0 || k < nl) ? src.slice(i, k + 1) : "%";
+      } else {
+        op = OPS.find((o) => src.startsWith(o, i)) ?? (OP1.includes(c) ? c : "");
+      }
+      i += op.length || 1;
+      token(from, op || c, op !== "");
+    }
   }
-  return { depth, comment: -1 };
+  // End of the buffer: close every open block. A block without its } has no close line.
+  for (let k = stack.length - 1; k >= 0; k--) if (stack[k].ch === "{") closeBlock(stack[k], Infinity);
+  return { stmts, code, lineStart, scanned };
 }
 
-function bracketDepth(line: string): number {
-  return scanLine(line).depth;
-}
-
-// A line that starts with `else` or a pipe continues the statement above it.
-const ELSE_START = /^\s*else\b/;
-const PIPE_START = /^(\s*)(\|>|%>%)\s*/;
-function startsContinuation(line: string): boolean {
-  return ELSE_START.test(line) || PIPE_START.test(line);
-}
-
-// R rejects both forms at the console, so rewrite the code before it is sent:
-// - a pipe at the start of a line moves to the end of the code line above it.
-// - an `else` at the start of a line: the statement is wrapped in { }, where R accepts it.
-function fixContinuations(lines: string[]): string {
-  const out = lines.slice();
-  for (let i = 1; i < out.length; i++) {
-    const m = PIPE_START.exec(out[i]);
-    if (!m) continue;
-    let j = i - 1;
-    while (j > 0 && nextCode(out, j) !== j) j--;
-    const { comment } = scanLine(out[j]);
-    const code = comment < 0 ? out[j] : out[j].slice(0, comment);
-    const note = comment < 0 ? "" : "  " + out[j].slice(comment);
-    out[j] = code.trimEnd() + " " + m[2] + note;
-    out[i] = m[1] + out[i].slice(m[0].length);
+// Statement to send for a cursor on line `cur`: the smallest statement that holds the line.
+// On a blank or comment line: the next statement below. Statements of the same block that share
+// a line are sent together, because the plugin sends whole lines.
+function pickStatement(sc: Scan, cur: number): { from: number; to: number } | null {
+  const size = (s: Stmt) => s.endLine - s.startLine;
+  let best: Stmt | null = null;
+  for (const s of sc.stmts) {
+    if (!s.valid) continue;
+    if (sc.code[cur]) {
+      if (s.startLine <= cur && cur <= s.endLine && (!best || size(s) < size(best))) best = s;
+    } else if (s.startLine > cur && (!best || s.startLine < best.startLine ||
+               (s.startLine === best.startLine && size(s) > size(best)))) {
+      best = s;
+    }
   }
-  const text = out.join("\n");
-  return out.slice(1).some((l) => ELSE_START.test(l)) ? "{\n" + text + "\n}" : text;
-}
-
-// True if the line ends with an operator, so the statement continues.
-function continues(line: string): boolean {
-  const code = line.replace(/#.*$/, "").trimEnd();
-  return /(\+|-|\*|\/|\^|,|&|&&|\||\|\||\|>|%[^%]*%|<-|=|~)$/.test(code);
-}
-
-// First line at or after `from` that holds code (not blank, not only a comment).
-function nextCode(all: string[], from: number): number {
-  let n = from;
-  while (n < all.length) {
-    const t = all[n].trim();
-    if (t !== "" && !t.startsWith("#")) break;
-    n++;
+  if (!best) return null;
+  let from = best.startLine, to = best.endLine;
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const s of sc.stmts) {
+      if (s.block !== best.block || !s.valid || s.startLine > to || s.endLine < from) continue;
+      if (s.startLine < from || s.endLine > to) {
+        from = Math.min(from, s.startLine);
+        to = Math.max(to, s.endLine);
+        changed = true;
+      }
+    }
   }
-  return n;
+  return { from, to };
+}
+
+// Text of lines from..to, without carriage returns.
+function statementText(src: string, sc: Scan, from: number, to: number): string {
+  const a = sc.lineStart[from];
+  const b = to + 1 < sc.lineStart.length ? sc.lineStart[to + 1] - 1 : src.length;
+  return src.slice(a, b).replace(/\r$/gm, "");
 }
 
 // Length of a string in UTF-8 bytes. Fresh positions are byte offsets.
@@ -204,45 +336,29 @@ registerHandler("r_tmux_send", async function () {
       editor.setBufferCursor(id, b);
     } else if (cur.line !== null) {
       // One read of the buffer. Everything else is plain string work.
-      const all = (await editor.getBufferText(id)).split("\n");
+      const src = await editor.getBufferText(id);
+      const all = src.split("\n");
       // Byte offset of the start of a line, computed without more editor calls.
       const lineStart = (k: number) => {
         let p = 0;
         for (let i = 0; i < k; i++) p += utf8Len(all[i]) + 1;
         return p;
       };
-      // On a blank or comment line: run the next line with code, like RStudio.
-      let n = nextCode(all, cur.line);
-      if (n >= all.length) {
+      const sc = scanR(src, cur.line);
+      const pick = pickStatement(sc, cur.line);
+      if (!pick) {
         editor.setStatus("r-tmux-send: no more code below the cursor");
         return;
       }
-
-      let depth = 0;
-      const lines: string[] = [];
-      while (n < all.length) {
-        const t = all[n].replace(/\r$/, "");
-        lines.push(t);
-        depth += bracketDepth(t);
-        n++;
-        // A blank or comment line inside an open statement does not end it.
-        if (lines.length > 1 && nextCode(all, n - 1) !== n - 1) continue;
-        if (depth <= 0 && !continues(t)) {
-          // The next code line may still continue the statement: `else`, `|>` or `%>%`.
-          const k = nextCode(all, n);
-          if (k < all.length && startsContinuation(all[k])) continue;
-          break;
-        }
-      }
-      // Do not send trailing blank or comment lines (reached when the file ends mid-statement).
-      while (lines.length > 1 && nextCode(lines, lines.length - 1) !== lines.length - 1) { lines.pop(); n--; }
-      text = fixContinuations(lines);
-      const endLine = n - 1;
+      text = statementText(src, sc, pick.from, pick.to);
+      const endLine = pick.to;
 
       // Cursor: start of the next line with code (skips blank and comment lines).
       // No code below: the line after the statement, so a further press does not send it again.
       // Last line of the file: end of that line.
-      const next = nextCode(all, endLine + 1);
+      let next = endLine + 1;
+      const hasCode = (k: number) => k <= sc.scanned ? sc.code[k] : !/^\s*(#|$)/.test(all[k]);
+      while (next < all.length && !hasCode(next)) next++;
       const pos = next < all.length
         ? lineStart(next)
         : endLine + 1 < all.length
