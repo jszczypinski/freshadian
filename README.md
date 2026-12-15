@@ -111,11 +111,16 @@ radian starts in the dir of the file or in the dir you give.
 
 ### Ctrl+Enter
 
-- A statement continues while brackets are open or while a line ends with an operator
-  (`+ - * / ^ , & | |> %op% <- = ~`).
-- A statement also continues when the next code line starts with `else`, `|>` or `%>%`.
-  R rejects these forms at the console, so the plugin changes the code before it sends it.
-  It moves a leading pipe to the end of the line above. It puts a statement with a leading `else` in `{ }`.
+Without a selection, Ctrl+Enter sends the statement on the cursor line. The cursor can be on any line of the statement.
+
+- A statement continues while a bracket is open.
+- A statement continues while a line ends with an operator, for example `+`, `,`, `|>`, `%>%`, `<-`, `>`, `:` or `$`.
+- A statement continues after a header without its body: `function(x)`, `\(x)`, `if (...)`, `for (...)`,
+  `while (...)`, `repeat` and `else`. So the body can start on the next line.
+- Brackets, operators and `#` inside strings do not count. This includes strings over several lines and raw strings (`r"(...)"`).
+- Inside a `{ }` block, for example a function body, Ctrl+Enter sends only the statement on the cursor line.
+  On the line that opens or closes the block, it sends the whole block statement.
+- Statements on the same line, such as `a <- 1; b <- 2`, are sent together.
 - After a send, the cursor moves to the start of the next line with code. Blank lines and comment lines are skipped.
 - On a blank line or a comment line, Ctrl+Enter sends the next statement below.
 - With a selection, Ctrl+Enter sends the selection and moves the cursor to its end.
@@ -180,6 +185,10 @@ In a test, a send took about 70 to 100 ms from key press to output in radian.
 It took about 130 ms with one tmux process per send. If the helper cannot start, the plugin uses that slower method.
 
 The plugin finds the radian pane in `@r_pane`. If that option is not set, it uses the pane to the right of Fresh.
+
+To find the statement for Ctrl+Enter, the plugin scans the whole buffer once at each press. The scan reads
+strings, comments, brackets, operators and keywords, and it records where each statement starts and ends.
+It does not start R, and it does not use R's parser. The rules are in [Ctrl+Enter](#ctrlenter).
 
 ### Colors: the terminal theme decides
 
@@ -280,10 +289,13 @@ So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has s
 
 ## Known limits
 
-- **Statement detection is a heuristic.** It does not handle raw strings (`r"(...)"`).
-  Select the code in this case.
-- **Ctrl+Enter changes some code before it sends it.** R rejects a leading `else` or pipe at the console.
-  The radian console and its history show the changed code, not the code in the file.
+- **Statement detection is a heuristic.** The plugin does not use R's parser. It may find the wrong
+  statement in rare code. Select the code in this case.
+- **A pipe or an `else` at the start of a line ends the statement above it.** R rejects this code at the
+  top level, also in files that you run with `source()` or `Rscript`. Put the pipe or the `else` at the end of the line above.
+- **`else` at the start of a line inside a `{ }` block.** R accepts this form in a block, for example in a
+  function body. Ctrl+Enter on the `if` line sends only the `if` part. On the `else` line, it sends the `else` part alone,
+  and R shows an error. Send the whole block from its first line, or select the lines.
 - **Ctrl+Enter depends on the terminal.** Many terminals send Ctrl+Enter as a plain line feed,
   which Fresh sees as Ctrl+J. That is why Ctrl+J is also bound. So Ctrl+J cannot do anything else in Fresh.
 - **tmux reads `~/.tmux.conf` only when it starts.** After the install, run `tmux source-file ~/.tmux.conf`
