@@ -33,8 +33,9 @@ async function findPane(): Promise<string | null> {
   return right.ok && right.out ? right.out : null;
 }
 
-// Net bracket depth of one line. Skips strings and comments.
-function bracketDepth(line: string): number {
+// Net bracket depth of one line, and the index where its comment starts (-1: no comment).
+// Skips strings.
+function scanLine(line: string): { depth: number; comment: number } {
   let depth = 0;
   let quote: string | null = null;
   for (let i = 0; i < line.length; i++) {
@@ -45,11 +46,42 @@ function bracketDepth(line: string): number {
       continue;
     }
     if (c === '"' || c === "'" || c === "`") quote = c;
-    else if (c === "#") break;
+    else if (c === "#") return { depth, comment: i };
     else if ("([{".includes(c)) depth++;
     else if (")]}".includes(c)) depth--;
   }
-  return depth;
+  return { depth, comment: -1 };
+}
+
+function bracketDepth(line: string): number {
+  return scanLine(line).depth;
+}
+
+// A line that starts with `else` or a pipe continues the statement above it.
+const ELSE_START = /^\s*else\b/;
+const PIPE_START = /^(\s*)(\|>|%>%)\s*/;
+function startsContinuation(line: string): boolean {
+  return ELSE_START.test(line) || PIPE_START.test(line);
+}
+
+// R rejects both forms at the console, so rewrite the code before it is sent:
+// - a pipe at the start of a line moves to the end of the code line above it.
+// - an `else` at the start of a line: the statement is wrapped in { }, where R accepts it.
+function fixContinuations(lines: string[]): string {
+  const out = lines.slice();
+  for (let i = 1; i < out.length; i++) {
+    const m = PIPE_START.exec(out[i]);
+    if (!m) continue;
+    let j = i - 1;
+    while (j > 0 && nextCode(out, j) !== j) j--;
+    const { comment } = scanLine(out[j]);
+    const code = comment < 0 ? out[j] : out[j].slice(0, comment);
+    const note = comment < 0 ? "" : "  " + out[j].slice(comment);
+    out[j] = code.trimEnd() + " " + m[2] + note;
+    out[i] = m[1] + out[i].slice(m[0].length);
+  }
+  const text = out.join("\n");
+  return out.slice(1).some((l) => ELSE_START.test(l)) ? "{\n" + text + "\n}" : text;
 }
 
 // True if the line ends with an operator, so the statement continues.
@@ -195,11 +227,16 @@ registerHandler("r_tmux_send", async function () {
         n++;
         // A blank or comment line inside an open statement does not end it.
         if (lines.length > 1 && nextCode(all, n - 1) !== n - 1) continue;
-        if (depth <= 0 && !continues(t)) break;
+        if (depth <= 0 && !continues(t)) {
+          // The next code line may still continue the statement: `else`, `|>` or `%>%`.
+          const k = nextCode(all, n);
+          if (k < all.length && startsContinuation(all[k])) continue;
+          break;
+        }
       }
       // Do not send trailing blank or comment lines (reached when the file ends mid-statement).
       while (lines.length > 1 && nextCode(lines, lines.length - 1) !== lines.length - 1) { lines.pop(); n--; }
-      text = lines.join("\n");
+      text = fixContinuations(lines);
       const endLine = n - 1;
 
       // Cursor: start of the next line with code (skips blank and comment lines).

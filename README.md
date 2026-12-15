@@ -113,6 +113,9 @@ radian starts in the dir of the file or in the dir you give.
 
 - A statement continues while brackets are open or while a line ends with an operator
   (`+ - * / ^ , & | |> %op% <- = ~`).
+- A statement also continues when the next code line starts with `else`, `|>` or `%>%`.
+  R rejects these forms at the console, so the plugin changes the code before it sends it.
+  It moves a leading pipe to the end of the line above. It puts a statement with a leading `else` in `{ }`.
 - After a send, the cursor moves to the start of the next line with code. Blank lines and comment lines are skipped.
 - On a blank line or a comment line, Ctrl+Enter sends the next statement below.
 - With a selection, Ctrl+Enter sends the selection and moves the cursor to its end.
@@ -277,8 +280,10 @@ So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has s
 
 ## Known limits
 
-- **Statement detection is a heuristic.** It does not handle raw strings (`r"(...)"`),
-  an `else` on the next line, or a pipe at the start of the next line. Select the code in these cases.
+- **Statement detection is a heuristic.** It does not handle raw strings (`r"(...)"`).
+  Select the code in this case.
+- **Ctrl+Enter changes some code before it sends it.** R rejects a leading `else` or pipe at the console.
+  The radian console and its history show the changed code, not the code in the file.
 - **Ctrl+Enter depends on the terminal.** Many terminals send Ctrl+Enter as a plain line feed,
   which Fresh sees as Ctrl+J. That is why Ctrl+J is also bound. So Ctrl+J cannot do anything else in Fresh.
 - **tmux reads `~/.tmux.conf` only when it starts.** After the install, run `tmux source-file ~/.tmux.conf`
