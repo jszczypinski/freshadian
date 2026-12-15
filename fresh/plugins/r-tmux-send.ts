@@ -8,6 +8,7 @@
 // NO process: it writes the code to a spool file, and a persistent helper process pastes it
 // (see spool()). Fallback: ONE tmux process (set-buffer, paste-buffer and send-keys chained).
 // The cursor moves before the send in both paths.
+// An awaited editor call costs up to about 50 ms, so the text and its scan are cached (see readDoc()).
 const editor = getEditor();
 
 const BUFFER = "fresh-r-send";
@@ -34,9 +35,9 @@ async function findPane(): Promise<string | null> {
 }
 
 // ---------------------------------------------------------------------------
-// Statement finder for Ctrl+Enter. It scans the whole buffer once. It knows strings (also raw
-// strings and strings over several lines), comments, brackets, all R operators, and the keywords
-// that need a body (function, \(x), if, for, while, repeat, else).
+// Statement finder for Ctrl+Enter. It scans each line once per version of the text. It knows
+// strings (also raw strings and strings over several lines), comments, brackets, all R operators,
+// and the keywords that need a body (function, \(x), if, for, while, repeat, else).
 // A newline ends a statement only at statement level (top level or directly inside { }), and
 // only when the statement is complete: no open bracket, no operator or keyword at its end.
 
@@ -47,7 +48,10 @@ interface Stmt {
   valid: boolean;    // false: shares a line with the { or the } of its block
 }
 // code[k]: line k holds code. The scan stops after line `scanned`, so later lines have no entry.
-interface Scan { stmts: Stmt[]; code: boolean[]; lineStart: number[]; scanned: number }
+interface Scan {
+  stmts: Stmt[]; code: boolean[]; lineStart: number[]; scanned: number;
+  scanTo: (stop: number) => void;   // continues the scan, if line `stop` needs it
+}
 interface Frame {
   ch: string; header: boolean; id: number; openLine: number;
   cur: Stmt | null; lastLine: number; members: Stmt[];
@@ -66,8 +70,9 @@ function isIdChar(c: string | undefined): boolean {
 }
 
 // The scan starts at line 1, because a string or a bracket can open on any line above the cursor.
-// It stops after the top-level statement that holds line `stop`, or the first one below it.
-function scanR(src: string, stop: number): Scan {
+// scanTo(stop) stops after the top-level statement that holds line `stop`. If that line has no code,
+// it stops after the first top-level statement that starts below it. A later call continues from there, so a press further down does not scan the top again.
+function scanR(src: string): Scan {
   const lineStart = [0];
   for (let i = 0; i < src.length; i++) if (src[i] === "\n") lineStart.push(i + 1);
   const code: boolean[] = new Array(lineStart.length).fill(false);
@@ -78,15 +83,18 @@ function scanR(src: string, stop: number): Scan {
   let line = 0;
   let pending = false;   // the last token needs more code: an operator, a keyword, or a header's ( )
   let prev = "";         // text of the last token
-  let topEnd = -1;       // last line of the last finished top-level statement
-  let scanned = lineStart.length - 1;
+  let topStart = -1;     // first and last line of the last finished top-level statement
+  let topEnd = -1;
 
   const block = (): Frame => {
     for (let k = stack.length - 1; k > 0; k--) if (stack[k].ch === "{") return stack[k];
     return top;
   };
   const finish = (f: Frame) => {
-    if (f.cur) { f.cur.endLine = f.lastLine; f.cur = null; if (f === top) topEnd = f.lastLine; }
+    if (!f.cur) return;
+    f.cur.endLine = f.lastLine;
+    if (f === top) { topStart = f.cur.startLine; topEnd = f.lastLine; }
+    f.cur = null;
   };
   const token = (fromLine: number, text: string, needsMore: boolean) => {
     for (let k = fromLine; k <= line; k++) code[k] = true;
@@ -129,70 +137,77 @@ function scanR(src: string, stop: number): Scan {
   };
 
   let i = 0;
-  while (i < src.length) {
-    const c = src[i];
-    const from = line;
-    if (c === "\n") {
-      const f = stack[stack.length - 1];
-      if (f.ch === "{" && !pending) finish(f);
-      if (stack.length === 1 && !top.cur && line >= stop && topEnd >= stop) { scanned = line; break; }
-      line++;
-      i++;
-    } else if (" \t\r\f".includes(c)) {
-      i++;
-    } else if (c === "#") {
-      while (i < src.length && src[i] !== "\n") i++;
-    } else if (c === '"' || c === "'" || c === "`") {
-      i = skipString(i);
-      token(from, "str", false);
-    } else if (isIdChar(c)) {
-      let j = i;
-      while (j < src.length && isIdChar(src[j])) j++;
-      const w = src.slice(i, j);
-      const raw = (w === "r" || w === "R") && (src[j] === '"' || src[j] === "'") ? skipRaw(j) : -1;
-      if (raw > 0) {
-        i = raw;
+  const scan: Scan = { stmts, code, lineStart, scanned: -1, scanTo };
+  return scan;
+
+  function scanTo(stop: number): void {
+    const found = () => code[stop] ? topEnd >= stop : topStart > stop;
+    if (scan.scanned === lineStart.length - 1 || (scan.scanned >= stop && found())) return;
+    while (i < src.length) {
+      const c = src[i];
+      const from = line;
+      if (c === "\n") {
+        const f = stack[stack.length - 1];
+        if (f.ch === "{" && !pending) finish(f);
+        if (stack.length === 1 && !top.cur && line >= stop && found()) { scan.scanned = line; return; }
+        line++;
+        i++;
+      } else if (" \t\r\f".includes(c)) {
+        i++;
+      } else if (c === "#") {
+        while (i < src.length && src[i] !== "\n") i++;
+      } else if (c === '"' || c === "'" || c === "`") {
+        i = skipString(i);
         token(from, "str", false);
+      } else if (isIdChar(c)) {
+        let j = i;
+        while (j < src.length && isIdChar(src[j])) j++;
+        const w = src.slice(i, j);
+        const raw = (w === "r" || w === "R") && (src[j] === '"' || src[j] === "'") ? skipRaw(j) : -1;
+        if (raw > 0) {
+          i = raw;
+          token(from, "str", false);
+        } else {
+          i = j;
+          token(from, w, HEADER_KW.has(w) || w === "repeat" || w === "else");
+        }
+      } else if ("([{".includes(c)) {
+        const header = c === "(" && (HEADER_KW.has(prev) || prev === "\\");
+        token(from, c, false);
+        stack.push({ ch: c, header, id: nextId++, openLine: line, cur: null, lastLine: line, members: [] });
+        i++;
+      } else if (")]}".includes(c)) {
+        let header = false;
+        if (stack.length > 1) {
+          const f = stack.pop() as Frame;
+          header = f.header;
+          if (f.ch === "{") closeBlock(f, line);
+        }
+        token(from, c, header);
+        i++;
+      } else if (c === ";") {
+        const f = stack[stack.length - 1];
+        if (f.ch === "{") finish(f);
+        pending = false;
+        prev = ";";
+        i++;
       } else {
-        i = j;
-        token(from, w, HEADER_KW.has(w) || w === "repeat" || w === "else");
+        let op = "";
+        if (c === "%") {
+          const k = src.indexOf("%", i + 1);
+          const nl = src.indexOf("\n", i + 1);
+          op = k > 0 && (nl < 0 || k < nl) ? src.slice(i, k + 1) : "%";
+        } else {
+          op = OPS.find((o) => src.startsWith(o, i)) ?? (OP1.includes(c) ? c : "");
+        }
+        i += op.length || 1;
+        token(from, op || c, op !== "");
       }
-    } else if ("([{".includes(c)) {
-      const header = c === "(" && (HEADER_KW.has(prev) || prev === "\\");
-      token(from, c, false);
-      stack.push({ ch: c, header, id: nextId++, openLine: line, cur: null, lastLine: line, members: [] });
-      i++;
-    } else if (")]}".includes(c)) {
-      let header = false;
-      if (stack.length > 1) {
-        const f = stack.pop() as Frame;
-        header = f.header;
-        if (f.ch === "{") closeBlock(f, line);
-      }
-      token(from, c, header);
-      i++;
-    } else if (c === ";") {
-      const f = stack[stack.length - 1];
-      if (f.ch === "{") finish(f);
-      pending = false;
-      prev = ";";
-      i++;
-    } else {
-      let op = "";
-      if (c === "%") {
-        const k = src.indexOf("%", i + 1);
-        const nl = src.indexOf("\n", i + 1);
-        op = k > 0 && (nl < 0 || k < nl) ? src.slice(i, k + 1) : "%";
-      } else {
-        op = OPS.find((o) => src.startsWith(o, i)) ?? (OP1.includes(c) ? c : "");
-      }
-      i += op.length || 1;
-      token(from, op || c, op !== "");
     }
+    // End of the buffer: close every open block. A block without its } has no close line.
+    for (let k = stack.length - 1; k >= 0; k--) if (stack[k].ch === "{") closeBlock(stack[k], Infinity);
+    scan.scanned = lineStart.length - 1;
   }
-  // End of the buffer: close every open block. A block without its } has no close line.
-  for (let k = stack.length - 1; k >= 0; k--) if (stack[k].ch === "{") closeBlock(stack[k], Infinity);
-  return { stmts, code, lineStart, scanned };
 }
 
 // Statement to send for a cursor on line `cur`: the smallest statement that holds the line.
@@ -244,6 +259,40 @@ function utf8Len(s: string): number {
     else n += 3;
   }
   return n;
+}
+
+// Cache of the last buffer read: its text, its lines, its scan and the byte offsets of its lines.
+// Any edit of the buffer drops it, so a press without an edit before it awaits nothing.
+interface Doc {
+  id: number; length: number; src: string; lines: string[];
+  scan: Scan | null; byteStart: number[];
+}
+let doc: Doc | null = null;
+let edits = 0;   // a read that overlaps an edit is not cached
+
+// after_insert and after_delete miss bulk edits and undo. buffer_modified has them all, but it
+// can come late. The length check in readDoc() is a second guard.
+registerHandler("r_drop_doc", function (e: { buffer_id: number }) {
+  edits++;
+  if (doc && doc.id === e.buffer_id) doc = null;
+});
+for (const ev of ["after_insert", "after_delete", "buffer_modified", "after_file_revert", "buffer_closed"]) {
+  editor.on(ev, "r_drop_doc");
+}
+
+async function readDoc(info: BufferInfo): Promise<Doc> {
+  if (doc && doc.id === info.id && doc.length === info.length) return doc;
+  const at = edits;
+  const src = await editor.getBufferText(info.id);
+  const d: Doc = { id: info.id, length: info.length, src, lines: src.split("\n"), scan: null, byteStart: [0] };
+  if (at === edits) doc = d;
+  return d;
+}
+
+// Byte offset of the start of line k, computed without editor calls.
+function lineByte(d: Doc, k: number): number {
+  for (let i = d.byteStart.length; i <= k; i++) d.byteStart.push(d.byteStart[i - 1] + utf8Len(d.lines[i - 1]) + 1);
+  return d.byteStart[k];
 }
 
 function isRBuffer(info: BufferInfo): boolean {
@@ -311,7 +360,15 @@ async function paste(text: string): Promise<void> {
   editor.setStatus("r-tmux-send: could not send to the radian pane");
 }
 
-registerHandler("r_tmux_send", async function () {
+// One press at a time, so a press during a read cannot overtake the one before it.
+// A very fast second press can still see the old cursor position and send the same statement.
+let press: Promise<void> = Promise.resolve();
+registerHandler("r_tmux_send", function () {
+  press = press.then(sendAtCursor);
+  return press;
+});
+
+async function sendAtCursor(): Promise<void> {
   try {
     const id = editor.getActiveBufferId();
     const info = editor.getBufferInfo(id);
@@ -335,22 +392,16 @@ registerHandler("r_tmux_send", async function () {
       text = await editor.getBufferText(id, a, b);
       editor.setBufferCursor(id, b);
     } else if (cur.line !== null) {
-      // One read of the buffer. Everything else is plain string work.
-      const src = await editor.getBufferText(id);
-      const all = src.split("\n");
-      // Byte offset of the start of a line, computed without more editor calls.
-      const lineStart = (k: number) => {
-        let p = 0;
-        for (let i = 0; i < k; i++) p += utf8Len(all[i]) + 1;
-        return p;
-      };
-      const sc = scanR(src, cur.line);
+      const d = await readDoc(info);
+      const all = d.lines;
+      const sc = d.scan ??= scanR(d.src);
+      sc.scanTo(cur.line);
       const pick = pickStatement(sc, cur.line);
       if (!pick) {
         editor.setStatus("r-tmux-send: no more code below the cursor");
         return;
       }
-      text = statementText(src, sc, pick.from, pick.to);
+      text = statementText(d.src, sc, pick.from, pick.to);
       const endLine = pick.to;
 
       // Cursor: start of the next line with code (skips blank and comment lines).
@@ -360,10 +411,10 @@ registerHandler("r_tmux_send", async function () {
       const hasCode = (k: number) => k <= sc.scanned ? sc.code[k] : !/^\s*(#|$)/.test(all[k]);
       while (next < all.length && !hasCode(next)) next++;
       const pos = next < all.length
-        ? lineStart(next)
+        ? lineByte(d, next)
         : endLine + 1 < all.length
-          ? lineStart(endLine + 1)
-          : lineStart(endLine) + utf8Len(all[endLine].replace(/\r$/, ""));
+          ? lineByte(d, endLine + 1)
+          : lineByte(d, endLine) + utf8Len(all[endLine].replace(/\r$/, ""));
       editor.setBufferCursor(id, pos);
     }
 
@@ -372,7 +423,7 @@ registerHandler("r_tmux_send", async function () {
   } catch (e) {
     editor.setStatus("r-tmux-send error: " + String(e));
   }
-});
+}
 
 // Send code to radian: helper first, else one tmux process. Keeps sends in order.
 function sendToR(text: string): void {
@@ -385,19 +436,18 @@ function sendToR(text: string): void {
 
 // The R expression under the cursor, such as df, df$col, pkg::data or obj@slot.
 // With a selection: the selected text.
-async function exprAtCursor(id: number): Promise<string> {
+async function exprAtCursor(info: BufferInfo): Promise<string> {
   const cur = editor.getPrimaryCursor();
   if (!cur) return "";
   if (cur.selection && cur.selection.start !== cur.selection.end) {
     const a = Math.min(cur.selection.start, cur.selection.end);
     const b = Math.max(cur.selection.start, cur.selection.end);
-    return (await editor.getBufferText(id, a, b)).trim();
+    return (await editor.getBufferText(info.id, a, b)).trim();
   }
   if (cur.line === null) return "";
-  const ls = await editor.getLineStartPosition(cur.line);
-  const le = await editor.getLineEndPosition(cur.line);
-  if (ls === null || le === null) return "";
-  const line = (await editor.getBufferText(id, ls, le)).replace(/\r?\n$/, "");
+  const d = await readDoc(info);
+  const ls = lineByte(d, cur.line);
+  const line = (d.lines[cur.line] ?? "").replace(/\r$/, "");
   // Cursor byte offset -> JS string index.
   let col = 0;
   for (let bytes = 0; col < line.length && bytes < cur.position - ls; col++) {
@@ -416,7 +466,7 @@ registerHandler("r_view_object", async function () {
     const id = editor.getActiveBufferId();
     const info = editor.getBufferInfo(id);
     if (!info || !isRBuffer(info)) return;
-    const expr = await exprAtCursor(id);
+    const expr = await exprAtCursor(info);
     if (!expr) {
       editor.setStatus("r-view: no object under the cursor");
       return;

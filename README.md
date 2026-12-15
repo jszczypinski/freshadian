@@ -186,8 +186,11 @@ It took about 130 ms with one tmux process per send. If the helper cannot start,
 
 The plugin finds the radian pane in `@r_pane`. If that option is not set, it uses the pane to the right of Fresh.
 
-To find the statement for Ctrl+Enter, the plugin scans the whole buffer once at each press. The scan reads
-strings, comments, brackets, operators and keywords, and it records where each statement starts and ends.
+The plugin keeps the buffer text and its scan in memory until you edit the buffer. So only the first press
+after an edit reads the text again. In a test without radian, that press took about 90 ms, and later presses took about 15 ms.
+
+To find the statement for Ctrl+Enter, the plugin scans the text from the top to the cursor. The next press
+continues the scan from there. The scan reads strings, comments, brackets, operators and keywords, and it records where each statement starts and ends.
 It does not start R, and it does not use R's parser. The rules are in [Ctrl+Enter](#ctrlenter).
 
 ### Colors: the terminal theme decides
