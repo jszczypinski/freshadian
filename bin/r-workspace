@@ -22,7 +22,8 @@ RDIR=$(radian_dir "$@")
 
 # Fresh without Wayland: WSLg has no Wayland clipboard protocol, so Fresh's clipboard
 # library warns, then uses X11. Starting with X11 at once removes the warning.
-FRESH="env -u WAYLAND_DISPLAY fresh"
+# COLORTERM: Fresh and radian then use the exact (24-bit) colors of the theme.
+FRESH="env -u WAYLAND_DISPLAY COLORTERM=truecolor fresh"
 
 # Ctrl+Enter reaches Fresh only with tmux's extended-keys. install.sh sets it in ~/.tmux.conf.
 # This script only reads it, and does not change the tmux server.
@@ -45,7 +46,7 @@ else
 fi
 
 check_keys
-RPANE=$(tmux split-window -h -d -P -F '#{pane_id}' -t "$WIN" -c "$RDIR" -l 45%)
+RPANE=$(tmux split-window -h -d -P -F '#{pane_id}' -e COLORTERM=truecolor -t "$WIN" -c "$RDIR" -l 45%)
 tmux set-option -w -t "$WIN" @r_pane "$RPANE"
 tmux send-keys -t "$RPANE" radian Enter
 

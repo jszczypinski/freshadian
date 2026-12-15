@@ -2,7 +2,7 @@
 # install.sh: install the Fresh + radian + tmux R workspace into $HOME.
 # Usage: ./install.sh [--dry-run]
 #
-# Files that belong only to this setup (launcher, plugin, grammar, theme, rwork.R ...) are copied.
+# Files that belong only to this setup (launcher, plugin, grammar, rwork.R ...) are copied.
 # An existing file that differs is first moved to <file>.bak.<timestamp>.
 #
 # Files that may also hold your own settings are merged, not replaced:
@@ -49,7 +49,6 @@ put bin/r-workspace                       "$HOME/.local/bin/r-workspace" 755
 put bin/fresh-r-send-helper               "$HOME/.local/bin/fresh-r-send-helper" 755
 put fresh/plugins/r-tmux-send.ts          "$HOME/.config/fresh/plugins/r-tmux-send.ts"
 put fresh/grammars/R.sublime-syntax       "$HOME/.config/fresh/grammars/R.sublime-syntax"
-put fresh/themes/terminal-r.json          "$HOME/.config/fresh/themes/terminal-r.json"
 put radian/fresh-r-style/pyproject.toml   "$HOME/.config/radian/fresh-r-style/pyproject.toml"
 put radian/fresh-r-style/fresh_r_style/__init__.py "$HOME/.config/radian/fresh-r-style/fresh_r_style/__init__.py"
 put r/rwork.R                             "$HOME/.config/r-workspace/rwork.R"

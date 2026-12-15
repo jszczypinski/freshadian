@@ -1,5 +1,5 @@
 {
-  "theme": "terminal-r",
+  "theme": "tokyo-night",
   "keybindings": [
     { "key": "Enter", "modifiers": ["ctrl"], "action": "r_tmux_send" },
     { "key": "Enter", "modifiers": ["alt"], "action": "r_tmux_send" },
@@ -20,7 +20,7 @@
     }
   },
   "editor": {
-    "use_terminal_bg": true,
+    "use_terminal_bg": false,
     "show_tilde": false
   }
 }

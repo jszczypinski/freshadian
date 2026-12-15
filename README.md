@@ -13,7 +13,7 @@ as the R console and tmux for the layout.
 - Alt+V opens the data frame under the cursor in [VisiData](https://www.visidata.org),
   in a tmux pane below the editor.
 - Plots go to an [httpgd](https://github.com/nx10/httpgd) page in the browser, with plot history.
-- Fresh, radian and VisiData use the terminal's own colors.
+- Fresh, radian and VisiData use the colors of Fresh's built-in theme `tokyo-night`.
 
 ## Contents
 
@@ -34,7 +34,7 @@ as the R console and tmux for the layout.
 | [tmux](https://github.com/tmux/tmux) | 3.6 | Layout and sending code |
 | [radian](https://github.com/randy3k/radian) | 0.8.0 (installed with pipx) | R console |
 | [R](https://www.r-project.org) | 4.6.2 | |
-| [Python 3](https://www.python.org) | 3.14 | Send helper (standard library only) |
+| [Python 3](https://www.python.org) | 3.14 | Send helper and installer (standard library only). The installer needs 3.11 or later. |
 | [VisiData](https://www.visidata.org) | 3.5 | Optional: `View()` and Alt+V |
 | R package [`httpgd`](https://github.com/nx10/httpgd) | 3.0.0 | Optional: plots in the browser |
 
@@ -66,7 +66,7 @@ It also expects to work on plain Linux. On Linux, the plot page opens with `xdg-
 
 5. Open a new terminal, or make sure `~/.local/bin` is on your `PATH`.
 
-The installer copies the files that belong only to this setup (launcher, plugin, grammar, theme,
+The installer copies the files that belong only to this setup (launcher, plugin, grammar,
 `rwork.R`). **If the file already exists on your drive and differs, the installer makes a backup `<file>.bak.<timestamp>`.**
 
 Files that may also hold your own settings are merged, not replaced.
@@ -197,29 +197,28 @@ To find the statement for Ctrl+Enter, the plugin scans the text from the top to 
 continues the scan from there. The scan reads strings, comments, brackets, operators and keywords, and it records where each statement starts and ends.
 It does not start R, and it does not use R's parser. The rules are in [Ctrl+Enter](#ctrlenter).
 
-### Colors: the terminal theme decides
+### Colors: Tokyo Night
 
-Every terminal theme defines 16 colors (black, red, green, yellow, blue, magenta, cyan, white
-and a bright variant of each) and a default foreground and background. Fresh, radian and
-VisiData use only these colors, so they follow the terminal theme. Fixed colors, such as hex
-values or 256-color numbers, would stay the same in every theme.
+All three programs use the colors of Fresh's built-in theme `tokyo-night`. They do not follow the terminal theme.
 
-- **Fresh:** `terminal-r.json` is a copy of Fresh's built-in `terminal` theme with R colors.
-  It uses only color names such as `Blue` and `DarkGray`. The installer also sets
-  `editor.use_terminal_bg` (Fresh always uses the terminal background) and `editor.show_tilde = false`.
-  Fresh draws the `~` marks after the end of a file in a fixed grey, and no theme key changes it.
-- **radian:** `fresh-r-style` is a Pygments style with ANSI colors. radian draws its prompt
-  with prompt_toolkit, which adds fixed default colors (a grey completion menu, green built-in names).
-  When radian loads the style, the style replaces these defaults with ANSI colors.
-  The completion menu uses `reverse`, so it reads well in dark and light themes.
-- **VisiData:** `visidatarc` uses the 8 color names, `8` to `15` for the bright variants,
-  and `reverse` for the cursor row, menus and edit cells.
+- **Fresh:** the installer sets `"theme": "tokyo-night"` in `config.json`. It also sets `editor.use_terminal_bg = false`,
+  so Fresh uses the background of the theme.
+- **radian:** `fresh-r-style` is a Pygments style with the same colors. It also replaces the fixed
+  default colors of prompt_toolkit (a grey completion menu, green built-in names).
+- **VisiData:** VisiData knows only numbered colors. So `visidatarc` gives the theme colors to the numbers
+  240 to 249 of its tmux pane. Other panes do not change. Outside tmux, VisiData uses the terminal's 16 colors.
+  In popup mode, the background stays the terminal's.
 
-In a test, the screens of all three programs had no visible fixed color. They rendered correctly with
-a dark theme (Argonaut) and a light theme (Solarized Light). The screenshots at the top of this page show both.
+radian's highlighter knows fewer kinds of code than Fresh. `function` has the color of `if`, and argument names have the color of variables.
+
+Exact colors need a terminal with 24-bit color. The installer adds `RGB` to tmux's `terminal-features`, and
+`r-workspace` sets `COLORTERM=truecolor`.
+
+To use another theme in Fresh, change `theme` in `~/.config/fresh/config.json`. The next `./install.sh` sets it back.
+The colors of radian and VisiData are in `fresh_r_style/__init__.py` and `visidatarc`.
 
 The installer does not change tmux colors. The pane borders and the status bar use the colors in
-your own `~/.tmux.conf`. To make tmux follow the terminal theme too, use color names there, not hex values:
+your own `~/.tmux.conf`. To make tmux follow the terminal theme, use color names there, not hex values:
 
 ```tmux
 set -g status-style "bg=black,fg=brightwhite"
@@ -233,11 +232,10 @@ with `bright` in front (`brightblack` …), and `default`.
 
 ### R syntax colors
 
-- `R.sublime-syntax` is a custom R grammar for Fresh. It gives argument names and parameter
-  names their own scope, so they get their own color.
+- `R.sublime-syntax` is a custom R grammar for Fresh. It gives argument names, package names
+  and `function` their own colors.
 - The R language server colors code with "semantic tokens", which replace the grammar colors.
   The installer turns them off for R (`lsp.r.except_features`).
-- `fresh-r-style` gives radian the same colors as `terminal-r.json`.
 
 ### `rwork.R` (R side)
 
@@ -255,7 +253,7 @@ So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has s
 
 ### `visidatarc`
 
-- Terminal colors only (see [Colors](#colors-the-terminal-theme-decides)).
+- Colors of the same theme as Fresh (see [Colors](#colors-tokyo-night)).
 - No sidebar, no menu bar, thin column separators.
 - No startup message. By default, VisiData downloads one from visidata.org at each start.
 - The status box shows only warnings and errors. By default, it covers the data at start,
@@ -270,14 +268,13 @@ So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has s
 | `bin/fresh-r-send-helper` | `~/.local/bin/fresh-r-send-helper` | Fast send helper |
 | `fresh/plugins/r-tmux-send.ts` | `~/.config/fresh/plugins/` | Fresh plugin: send code, Alt+-, Alt+V, Alt+G |
 | `fresh/grammars/R.sublime-syntax` | `~/.config/fresh/grammars/` | R grammar |
-| `fresh/themes/terminal-r.json` | `~/.config/fresh/themes/` | Fresh theme |
-| `fresh/config.r-workspace.json` | merged into `~/.config/fresh/config.json` | Keys, theme, grammar, LSP setting, terminal background |
+| `fresh/config.r-workspace.json` | merged into `~/.config/fresh/config.json` | Keys, theme, grammar, LSP setting, editor background |
 | `radian/radian_profile` | block in `~/.radian_profile` | radian colors, Alt+-, loads `rwork.R` |
 | `radian/fresh-r-style/` | `~/.config/radian/fresh-r-style/` | Pygments style for radian, installed into radian's environment |
 | `r/rwork.R` | `~/.config/r-workspace/rwork.R` | `View()`, `plots()`, plot device |
 | `r/Rprofile` | block in `~/.Rprofile` | Loads `rwork.R` in plain R |
 | `visidata/visidatarc` | block in `~/.visidatarc` | VisiData look and R column types |
-| `tmux/tmux.conf` | block in `~/.tmux.conf` | `extended-keys`, so Ctrl+Enter reaches Fresh |
+| `tmux/tmux.conf` | block in `~/.tmux.conf` | `extended-keys`, so Ctrl+Enter reaches Fresh, and 24-bit color |
 | `install.sh` | | Installer |
 | `scripts/merge_config.py` | | Merges settings into your config files (used by `install.sh`) |
 
@@ -313,5 +310,6 @@ So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has s
 | Fresh shows "R send helper failed" | Is `~/.local/bin/fresh-r-send-helper` installed and executable? Does `/usr/bin/python3` exist? Run `./install.sh`, then restart Fresh. |
 | `View()` opens an old X11 window | `rwork.R` did not load. Check `"tools:rwork" %in% search()` in radian. Check that `~/.radian_profile` loads `rwork.R`. |
 | `View()` opens nothing | Is `vd` on the `PATH` of the R session? `Sys.which("vd")` |
-| Colors do not change with the terminal theme | Restart the programs. For radian, check that `fresh-r-style` is installed in radian's environment and that `~/.radian_profile` sets `radian.color_scheme = "fresh-r"`. |
+| radian does not use the theme colors | Restart radian. Check that `fresh-r-style` is installed in radian's environment and that `~/.radian_profile` sets `radian.color_scheme = "fresh-r"`. |
+| Colors are close to Tokyo Night, but not exact | Run `tmux source-file ~/.tmux.conf`, then attach to tmux again. Check that `echo $COLORTERM` shows `truecolor`. |
 | Grammar colors do not change | The R language server's semantic tokens may override them. Check `lsp.r.except_features` in Fresh's `config.json`. |

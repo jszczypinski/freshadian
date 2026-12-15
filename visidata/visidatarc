@@ -1,5 +1,5 @@
 # ~/.visidatarc: VisiData for the terminal R workspace (opened by View() from rwork.R).
-# All colors come from the terminal theme (see "Colors" below).
+# The colors are the ones of Fresh's built-in theme tokyo-night (see "Colors" below).
 
 # No sidebar box, no menu bar, no message of the day (it is fetched from the internet).
 options.disp_sidebar = False
@@ -58,58 +58,98 @@ options.disp_keybot_sep = ' │ '
 options.disp_rowend_sep = ' '
 
 # --- Colors -----------------------------------------------------------------------------
-# Only the terminal's own colors: the 8 names (black red green yellow blue magenta cyan white),
-# 8-15 for their bright variants (8 = bright black, a grey in most themes), and '' for the
-# terminal's default foreground and background. Change the terminal theme and VisiData follows.
-# 'reverse' swaps the terminal's foreground and background, so it works in dark and light themes.
+# VisiData knows only numbered colors (0-255). tmux lets a pane change its own numbers. So in tmux,
+# this file gives the theme colors to the numbers 240-249 of this pane. Other panes and the terminal
+# do not change. Outside tmux, the terminal's own colors are used.
+# VisiData runs this file so that a function sees only its own names. So the import is inside.
+# name: (theme color, terminal color)
+_roles = {
+    'dim': ('#565f89', '8'), 'header': ('#7aa2f7', 'blue'), 'key': ('#7dcfff', 'cyan'),
+    'selected': ('#9ece6a', 'green'), 'accent': ('#bb9af7', 'magenta'), 'number': ('#ff9e64', '11'),
+    'warning': ('#e0af68', 'yellow'), 'error': ('#f7768e', 'red'),
+    'menu': ('#1f2335', ''), 'cursor': ('#283457', ''),
+}
+
+
+def _theme_colors(roles, fg, bg):
+    """{role: color number} after the pane's colors are set, or None."""
+    import os
+    if not os.environ.get('TMUX'):
+        return None
+    num = {role: str(240 + i) for i, role in enumerate(roles)}
+    seq = ''.join(f'\033]4;{num[r]};{color}\033\\' for r, (color, _) in roles.items())
+    seq += f'\033]10;{fg}\033\\\033]11;{bg}\033\\'   # default text and background
+    reset = ''.join(f'\033]104;{n}\033\\' for n in num.values()) + '\033]110\033\\\033]111\033\\'
+
+    def send(s):
+        with open('/dev/tty', 'w') as tty:
+            tty.write(s)
+    try:
+        send(seq)
+    except OSError:
+        return None
+
+    # If you start vd from a shell, the shell gets its colors back. VisiData calls this
+    # function when it exits, and it does not run atexit functions.
+    @VisiData.before
+    def killLeftoverProcesses(vd):
+        send(reset)
+    return num
+
+
+_num = _theme_colors(_roles, '#c0caf5', '#1a1b26')
+_c = _num or dict(zip(_roles, (v[1] for v in _roles.values())))
+# Highlighted text: a theme background, or the terminal's foreground and background swapped.
+_cursor = f'on {_c["cursor"]}' if _num else 'reverse'
+_menu = f'on {_c["menu"]}' if _num else 'reverse'
 
 # Table
 options.color_default = ''
-options.color_default_hdr = 'bold yellow'
-options.color_bottom_hdr = 'bold yellow'
-options.color_current_hdr = 'bold reverse yellow'
-options.color_current_row = 'reverse'
+options.color_default_hdr = f'bold {_c["header"]}'
+options.color_bottom_hdr = f'bold {_c["header"]}'
+options.color_current_hdr = f'bold reverse {_c["header"]}'
+options.color_current_row = _cursor
 options.color_current_col = ''
 options.color_current_cell = 'bold'
-options.color_column_sep = '8'
-options.color_key_col = 'cyan'
-options.color_selected_row = 'green'
-options.color_hidden_col = '8'
-options.color_note_type = '8'
-options.color_note_row = 'yellow'
-options.color_aggregator = 'bold reverse'
+options.color_column_sep = _c['dim']
+options.color_key_col = _c['key']
+options.color_selected_row = _c['selected']
+options.color_hidden_col = _c['dim']
+options.color_note_type = _c['dim']
+options.color_note_row = _c['warning']
+options.color_aggregator = f'bold {_menu}'
 options.color_readonly = ''
-options.color_guide_unwritten = '8'
-options.color_longname_guide = '8'
+options.color_guide_unwritten = _c['dim']
+options.color_longname_guide = _c['dim']
 
 # Status line: plain text, no color band.
 options.color_status = ''
 options.color_active_status = ''
-options.color_inactive_status = '8'
-options.color_highlight_status = 'bold yellow'
-options.color_longname_status = 'cyan'
-options.color_keystrokes = 'bold yellow'
+options.color_inactive_status = _c['dim']
+options.color_highlight_status = f'bold {_c["header"]}'
+options.color_longname_status = _c['key']
+options.color_keystrokes = f'bold {_c["header"]}'
 options.color_top_status = ''
-options.color_working = 'green'
-options.color_warning = 'yellow'
-options.color_error = 'red'
+options.color_working = _c['selected']
+options.color_warning = _c['warning']
+options.color_error = _c['error']
 
 # Editing and search
-options.color_edit_cell = 'reverse'
-options.color_edit_unfocused = 'reverse 8'
-options.color_highlight_search = 'reverse blue'
+options.color_edit_cell = _cursor
+options.color_edit_unfocused = f'{_c["dim"]} {_cursor}'
+options.color_highlight_search = f'reverse {_c["warning"]}'
 options.color_code = 'bold'
 
 # Menus and help (Ctrl+H or Alt+letter), if opened
-options.color_menu = 'reverse'
-options.color_menu_active = 'bold reverse yellow'
-options.color_menu_help = 'italic reverse'
-options.color_menu_spec = 'reverse green'
-options.color_cmdpalette = 'reverse'
-options.color_heading = 'bold reverse yellow'
-options.color_sidebar = 'reverse'
-options.color_sidebar_title = 'bold reverse yellow'
+options.color_menu = _menu
+options.color_menu_active = f'bold reverse {_c["header"]}'
+options.color_menu_help = f'italic {_menu}'
+options.color_menu_spec = f'{_c["selected"]} {_menu}'
+options.color_cmdpalette = _menu
+options.color_heading = f'bold reverse {_c["header"]}'
+options.color_sidebar = _menu
+options.color_sidebar_title = f'bold reverse {_c["header"]}'
 
 # Plots ('.' on a numeric column)
-options.color_graph_hidden = '8'
-options.plot_colors = 'blue yellow green magenta cyan red 12 11 10'
+options.color_graph_hidden = _c['dim']
+options.plot_colors = ' '.join(map(_c.get, ('header', 'warning', 'selected', 'accent', 'key', 'error', 'number')))
