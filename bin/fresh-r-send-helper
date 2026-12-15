@@ -45,8 +45,10 @@ def find_pane():
     r = tmux("show-option", "-wqv", *tgt, "@r_pane")
     if r.returncode == 0 and r.stdout.strip():
         return r.stdout.strip()
-    r = tmux("display-message", "-p", *(("-t", target + ".{right-of}") if target else ("-t", "{right-of}")), "#{pane_id}")
-    if r.returncode == 0 and r.stdout.strip():
+    # {right-of} is relative to the active pane, which is Fresh when a key is pressed in it.
+    # tmux has no form like "%1.{right-of}". Never return Fresh's own pane.
+    r = tmux("display-message", "-p", "-t", "{right-of}", "#{pane_id}")
+    if r.returncode == 0 and r.stdout.strip() not in ("", target):
         return r.stdout.strip()
     return None
 
