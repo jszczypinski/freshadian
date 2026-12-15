@@ -6,33 +6,9 @@
 //
 // Speed: each started process costs about 100 ms in the plugin host. So the send path starts
 // NO process: it writes the code to a spool file, and a persistent helper process pastes it
-// (see spool()). Fallback: ONE tmux process (set-buffer, paste-buffer and send-keys chained).
-// The cursor moves before the send in both paths.
+// (see sendToR()).
 // An awaited editor call costs up to about 50 ms, so the text and its scan are cached (see readDoc()).
 const editor = getEditor();
-
-const BUFFER = "fresh-r-send";
-
-let paneCache: string | null = null;   // radian pane id
-let queue: Promise<void> = Promise.resolve();   // keeps sends in order
-
-async function tmux(args: string[]): Promise<{ ok: boolean; out: string }> {
-  try {
-    const r = await editor.spawnHostProcess("tmux", args).result;
-    return { ok: r.exit_code === 0, out: r.stdout.trim() };
-  } catch (e) {
-    return { ok: false, out: "" };
-  }
-}
-
-// Radian pane: @r_pane (set by the launcher), else the pane right of this one.
-async function findPane(): Promise<string | null> {
-  if (!editor.getEnv("TMUX")) return null;
-  const stored = await tmux(["show-option", "-wqv", "@r_pane"]);
-  if (stored.ok && stored.out) return stored.out;
-  const right = await tmux(["display-message", "-p", "-t", "{right-of}", "#{pane_id}"]);
-  return right.ok && right.out && right.out !== editor.getEnv("TMUX_PANE") ? right.out : null;
-}
 
 // ---------------------------------------------------------------------------
 // Statement finder for Ctrl+Enter. It scans each line once per version of the text. It knows
@@ -71,7 +47,8 @@ function isIdChar(c: string | undefined): boolean {
 
 // The scan starts at line 1, because a string or a bracket can open on any line above the cursor.
 // scanTo(stop) stops after the top-level statement that holds line `stop`. If that line has no code,
-// it stops after the first top-level statement that starts below it. A later call continues from there, so a press further down does not scan the top again.
+// it stops after the first top-level statement that starts below it. A later call continues from
+// there, so a press further down does not scan the top again.
 function scanR(src: string): Scan {
   const lineStart = [0];
   for (let i = 0; i < src.length; i++) if (src[i] === "\n") lineStart.push(i + 1);
@@ -321,13 +298,13 @@ function isRBuffer(info: BufferInfo): boolean {
   return info.language.toLowerCase() === "r" || /\.(r|rmd|qmd)$/i.test(info.path);
 }
 
-// Fast path: a persistent helper (~/.local/bin/fresh-r-send-helper) watches a spool folder
-// with inotify and pastes each file into radian. A send is then one replaceFile call
-// (no process start in the plugin host). If the helper cannot run, paste() is the fallback.
+// A persistent helper (~/.local/bin/fresh-r-send-helper) watches a spool folder with inotify, finds
+// the radian pane and pastes each file into it. A send is then one replaceFile call.
 const HOME = editor.getEnv("HOME") || "";
 const HELPER = HOME + "/.local/bin/fresh-r-send-helper";
 const SPOOL = (editor.getEnv("XDG_RUNTIME_DIR") || "/tmp") + "/fresh-r-send-" +
   Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const HELPER_ERROR = "R send helper failed (see README)";
 let helperId: number | null = null;
 let helperBroken = false;
 let seq = 0;
@@ -341,10 +318,10 @@ function startHelper(): boolean {
     const id = h.processId;
     helperId = id;
     h.result.then((r) => {
-      // Exit soon after start with an error: do not try again, use the fallback.
-      if (helperId === id && r.exit_code !== 0 && r.exit_code !== -1) helperBroken = true;
-      if (helperId === id) helperId = null;
-    }, () => { if (helperId === id) { helperId = null; helperBroken = true; } });
+      if (helperId !== id) return;
+      helperId = null;
+      if (r.exit_code !== 0 && r.exit_code !== -1) helperFailed();
+    }, () => { if (helperId === id) { helperId = null; helperFailed(); } });
     return true;
   } catch (e) {
     helperBroken = true;
@@ -352,34 +329,24 @@ function startHelper(): boolean {
   }
 }
 
-// Returns true if the helper took the text.
-function spool(text: string): boolean {
-  if (!startHelper()) return false;
-  return editor.replaceFile(SPOOL + "/" + (seq++) + ".R", text);
+// Do not start it again: a new helper would send the code that the failed one left in the folder.
+function helperFailed(): void {
+  helperBroken = true;
+  editor.setStatus(HELPER_ERROR);
+}
+
+// Send code to radian. The file numbers keep the sends in order.
+function sendToR(text: string): void {
+  if (!startHelper() || !editor.replaceFile(SPOOL + "/" + (seq++) + ".R", text)) editor.setStatus(HELPER_ERROR);
 }
 
 if (editor.getEnv("TMUX")) startHelper();   // warm start, so the first press is fast too
 
-// Fallback: send text to the radian pane with one tmux process.
-async function paste(text: string): Promise<void> {
-  // tmux treats an argument that ends in ";" as a command separator. "\;" keeps it literal.
-  const arg = text.endsWith(";") ? text.slice(0, -1) + "\\;" : text;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (!paneCache) paneCache = await findPane();
-    if (!paneCache) {
-      editor.setStatus("r-tmux-send: no radian pane found (start with r-workspace)");
-      return;
-    }
-    const r = await tmux([
-      "set-buffer", "-b", BUFFER, "--", arg, ";",
-      // -p: bracketed paste, so multi-line code stays one input. -d: drop the buffer.
-      "paste-buffer", "-p", "-d", "-b", BUFFER, "-t", paneCache, ";",
-      "send-keys", "-t", paneCache, "Enter",
-    ]);
-    if (r.ok) return;
-    paneCache = null;   // pane gone: look it up again once
-  }
-  editor.setStatus("r-tmux-send: could not send to the radian pane");
+// Byte range of the selection, or null if nothing is selected.
+function selectedRange(cur: CursorInfo): { start: number; end: number } | null {
+  const s = cur.selection;
+  if (!s || s.start === s.end) return null;
+  return { start: Math.min(s.start, s.end), end: Math.max(s.start, s.end) };
 }
 
 // One press at a time, so a press during a read cannot overtake the one before it.
@@ -403,16 +370,18 @@ async function sendAtCursor(): Promise<void> {
       editor.setStatus("r-tmux-send: not inside tmux (start with r-workspace)");
       return;
     }
+    if (!startHelper()) {   // before the cursor moves past code that was not sent
+      editor.setStatus(HELPER_ERROR);
+      return;
+    }
     const cur = editor.getPrimaryCursor();
     if (!cur) return;
 
     let text = "";
-
-    if (cur.selection && cur.selection.start !== cur.selection.end) {
-      const a = Math.min(cur.selection.start, cur.selection.end);
-      const b = Math.max(cur.selection.start, cur.selection.end);
-      text = await editor.getBufferText(id, a, b);
-      editor.setBufferCursor(id, b);
+    const sel = selectedRange(cur);
+    if (sel) {
+      text = await editor.getBufferText(id, sel.start, sel.end);
+      editor.setBufferCursor(id, sel.end);
     } else if (cur.line !== null) {
       const d = await readDoc(info);
       const all = d.lines;
@@ -460,25 +429,13 @@ async function sendAtCursor(): Promise<void> {
   }
 }
 
-// Send code to radian: helper first, else one tmux process. Keeps sends in order.
-function sendToR(text: string): void {
-  if (spool(text)) return;
-  // Do not make the cursor wait for tmux.
-  queue = queue.then(() => paste(text)).catch((e) => {
-    editor.setStatus("r-tmux-send error: " + String(e));
-  });
-}
-
 // The R expression under the cursor, such as df, df$col, pkg::data or obj@slot.
 // With a selection: the selected text.
 async function exprAtCursor(info: BufferInfo): Promise<string> {
   const cur = editor.getPrimaryCursor();
   if (!cur) return "";
-  if (cur.selection && cur.selection.start !== cur.selection.end) {
-    const a = Math.min(cur.selection.start, cur.selection.end);
-    const b = Math.max(cur.selection.start, cur.selection.end);
-    return (await editor.getBufferText(info.id, a, b)).trim();
-  }
+  const sel = selectedRange(cur);
+  if (sel) return (await editor.getBufferText(info.id, sel.start, sel.end)).trim();
   if (cur.line === null) return "";
   const d = await readDoc(info);
   const ls = lineByte(d, cur.line);
@@ -525,11 +482,9 @@ registerHandler("r_insert_assign", async function () {
     if (!info || !isRBuffer(info)) return;
     const cur = editor.getPrimaryCursor();
     if (!cur) return;
-    let pos = cur.position;
-    if (cur.selection && cur.selection.start !== cur.selection.end) {
-      pos = Math.max(cur.selection.start, cur.selection.end);
-      editor.setBufferCursor(id, pos);
-    }
+    const sel = selectedRange(cur);
+    const pos = sel ? sel.end : cur.position;
+    if (sel) editor.setBufferCursor(id, pos);
     let lead = " ";
     if (pos === 0) lead = "";
     else {

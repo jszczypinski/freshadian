@@ -16,11 +16,9 @@ import re
 import select
 import shutil
 import signal
-import struct
 import subprocess
 import sys
 
-IN_CLOSE_WRITE = 0x00000008
 IN_MOVED_TO = 0x00000080
 IN_CLOEXEC = 0o2000000
 NAME_RE = re.compile(r"^(\d+)\.R$")
@@ -39,7 +37,7 @@ def tmux(*args):
 
 
 def find_pane():
-    # Same rule as the plugin: @r_pane of the editor's window, else the pane to the right.
+    # @r_pane of the editor's window, else the pane to the right.
     target = os.environ.get("TMUX_PANE")
     tgt = ("-t", target) if target else ()
     r = tmux("show-option", "-wqv", *tgt, "@r_pane")
@@ -92,7 +90,7 @@ def main():
     fd = libc.inotify_init1(IN_CLOEXEC)
     if fd < 0:
         sys.exit("inotify_init1 failed")
-    if libc.inotify_add_watch(fd, spool.encode(), IN_CLOSE_WRITE | IN_MOVED_TO) < 0:
+    if libc.inotify_add_watch(fd, spool.encode(), IN_MOVED_TO) < 0:
         sys.exit("inotify_add_watch failed")
     drain()  # files written before the watch existed
     try:
@@ -102,17 +100,8 @@ def main():
                 break
             if not ready:
                 continue
-            data = os.read(fd, 65536)
-            hit = False
-            i = 0
-            while i < len(data):
-                _wd, _mask, _cookie, ln = struct.unpack_from("iIII", data, i)
-                name = data[i + 16:i + 16 + ln].rstrip(b"\0").decode(errors="replace")
-                i += 16 + ln
-                if NAME_RE.match(name):
-                    hit = True
-            if hit:
-                drain()
+            os.read(fd, 65536)  # clear the events. drain() lists the folder itself.
+            drain()
     finally:
         shutil.rmtree(spool, ignore_errors=True)
 

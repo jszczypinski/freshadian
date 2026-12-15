@@ -1,5 +1,9 @@
 # Fresh + radian: an R workspace in the terminal
 
+![Fresh, radian and VisiData in one tmux window, dark terminal theme (Argonaut)](docs/theme-dark.png)
+
+![The same window, light terminal theme (Solarized Light)](docs/theme-light.png)
+
 This setup gives you an RStudio-like R workflow in the terminal. It uses
 [Fresh](https://github.com/sinelaw/fresh) as the editor, [radian](https://github.com/randy3k/radian)
 as the R console and tmux for the layout.
@@ -10,8 +14,6 @@ as the R console and tmux for the layout.
   in a tmux pane below the editor.
 - Plots go to an [httpgd](https://github.com/nx10/httpgd) page in the browser, with plot history.
 - Fresh, radian and VisiData use the terminal's own colors.
-
-![Fresh, radian and VisiData in one tmux window](docs/visidata-view.png)
 
 ## Contents
 
@@ -184,9 +186,9 @@ process when you press Ctrl+Enter:
 4. When Fresh closes, the helper stops and removes its folder.
 
 In a test, a send took about 70 to 100 ms from key press to output in radian.
-It took about 130 ms with one tmux process per send. If the helper cannot start, the plugin uses that slower method.
+If the helper cannot run, the plugin sends nothing and shows an error in Fresh's status bar.
 
-The plugin finds the radian pane in `@r_pane`. If that option is not set, it uses the pane to the right of Fresh.
+The helper finds the radian pane in `@r_pane`. If that option is not set, it uses the pane to the right of Fresh.
 
 The plugin keeps the buffer text and its scan in memory until you edit the buffer. So only the first press
 after an edit reads the text again. In a test without radian, that press took about 90 ms, and later presses took about 15 ms.
@@ -214,11 +216,7 @@ values or 256-color numbers, would stay the same in every theme.
   and `reverse` for the cursor row, menus and edit cells.
 
 In a test, the screens of all three programs had no visible fixed color. They rendered correctly with
-a dark theme (Argonaut) and a light theme (Solarized Light).
-
-| Dark theme (Argonaut) | Light theme (Solarized Light) |
-|---|---|
-| ![Dark terminal theme](docs/theme-dark.png) | ![Light terminal theme](docs/theme-light.png) |
+a dark theme (Argonaut) and a light theme (Solarized Light). The screenshots at the top of this page show both.
 
 The installer does not change tmux colors. The pane borders and the status bar use the colors in
 your own `~/.tmux.conf`. To make tmux follow the terminal theme too, use color names there, not hex values:
@@ -312,6 +310,7 @@ So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has s
 | Problem | Check |
 |---|---|
 | Ctrl+Enter does nothing | Is Fresh running inside tmux? Started with `r-workspace`? Does the status bar show "no radian pane found"? |
+| Fresh shows "R send helper failed" | Is `~/.local/bin/fresh-r-send-helper` installed and executable? Does `/usr/bin/python3` exist? Run `./install.sh`, then restart Fresh. |
 | `View()` opens an old X11 window | `rwork.R` did not load. Check `"tools:rwork" %in% search()` in radian. Check that `~/.radian_profile` loads `rwork.R`. |
 | `View()` opens nothing | Is `vd` on the `PATH` of the R session? `Sys.which("vd")` |
 | Colors do not change with the terminal theme | Restart the programs. For radian, check that `fresh-r-style` is installed in radian's environment and that `~/.radian_profile` sets `radian.color_scheme = "fresh-r"`. |
