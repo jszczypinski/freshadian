@@ -4,13 +4,12 @@ This setup gives you an RStudio-like R workflow in the terminal. It uses
 [Fresh](https://github.com/sinelaw/fresh) as the editor, [radian](https://github.com/randy3k/radian)
 as the R console and tmux for the layout.
 
-- `r-workspace file.R` opens a tmux window: Fresh on the left, radian on the right.
+- `r-workspace file.R` opens a tmux window with Fresh on the left and radian on the right.
 - Ctrl+Enter sends the current statement or the selection from Fresh to radian.
 - Alt+V opens the data frame under the cursor in [VisiData](https://www.visidata.org),
   in a tmux pane below the editor.
 - Plots go to an [httpgd](https://github.com/nx10/httpgd) page in the browser, with plot history.
-- Fresh, radian and VisiData use only the terminal's own colors. Change the terminal theme,
-  dark or light, and all three follow it.
+- Fresh, radian and VisiData use the terminal's own colors. 
 
 ![Fresh, radian and VisiData in one tmux window](docs/visidata-view.png)
 
@@ -66,7 +65,7 @@ It also expects to work on plain Linux. On Linux, the plot page opens with `xdg-
 5. Open a new terminal, or make sure `~/.local/bin` is on your `PATH`.
 
 The installer copies the files that belong only to this setup (launcher, plugin, grammar, theme,
-`rwork.R`). If such a file already exists and differs, the installer first moves it to `<file>.bak.<timestamp>`.
+`rwork.R`). **If the file already exists on your drive and differs, the installer makes a backup`<file>.bak.<timestamp>`.**
 
 Files that may also hold your own settings are merged, not replaced:
 
@@ -85,11 +84,8 @@ The marked block looks like this:
 ```
 
 - Put your own settings outside the block. The installer replaces any edit inside it.
-- The block is at the end of the file, so it runs last. If your own lines set the same option, the block's value applies.
-- A file is written only if its content changes. Before a change, the installer copies the file to `<file>.bak.<timestamp>`.
-- Files from an earlier version of this installer (full copies, without markers) are replaced by the block.
-- To remove the setup from one of these files, delete the block, including both marker lines.
-
+- The block is added at the end of the file, so it runs last. Any options you set before it will be overwritten.
+w
 ## Use
 
 ### Start
@@ -102,18 +98,16 @@ r-workspace                   # the current folder
 
 Inside tmux, `r-workspace` opens a new window in the current session.
 Outside tmux, it uses the session `rdev` (or `$R_WORKSPACE_SESSION`) and attaches to it.
-radian starts in the folder of the file or in the folder you give.
+radian starts in the dir of the file or in the dir you give.
 
-### Keys in Fresh
+### Keys in Fresh and radian
 
 | Key | Action |
 |---|---|
 | Ctrl+Enter (also Alt+Enter, Ctrl+J) | Send the selection, or the current statement, to radian. The cursor then moves to the next line with code. |
-| Alt+- | Insert ` <- ` |
+| Alt+- | Insert ` <- ` (also in radian)|
 | Alt+V | Open the object under the cursor (or the selection) in VisiData |
 | Alt+G | Open the plot page in the browser |
-
-Alt+- also inserts ` <- ` in radian.
 
 ### Ctrl+Enter
 
@@ -121,8 +115,6 @@ Alt+- also inserts ` <- ` in radian.
   (`+ - * / ^ , & | |> %op% <- = ~`).
 - After a send, the cursor moves to the start of the next line with code. Blank lines and comment lines are skipped.
 - On a blank line or a comment line, Ctrl+Enter sends the next statement below.
-- A comment line inside an open statement does not end it.
-- At the end of the file, a further press sends nothing.
 - With a selection, Ctrl+Enter sends the selection and moves the cursor to its end.
 
 ### Data: `View()` and Alt+V
@@ -134,7 +126,7 @@ Press `q` to close it. Focus then returns to the pane you came from.
 - Column types come from R: numbers sort as numbers, and dates are dates.
 - NA shows as an empty cell.
 - A new `View()` replaces the open viewer, so you never get two viewer panes.
-- VisiData shows a copy of the data. It does not update when the data changes in R.
+- VisiData shows a temp saved copy of the data. It does not update when the data changes in R.
 
 Useful VisiData keys:
 
@@ -186,7 +178,7 @@ It took about 130 ms with one tmux process per send. If the helper cannot start,
 
 The plugin finds the radian pane in `@r_pane`. If that option is not set, it uses the pane to the right of Fresh.
 
-### Colors: the terminal theme decides
+### Colors: 
 
 Every terminal theme defines 16 colors (black, red, green, yellow, blue, magenta, cyan, white
 and a bright variant of each) and a default foreground and background. Fresh, radian and
@@ -291,13 +283,7 @@ So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has s
   which Fresh sees as Ctrl+J. That is why Ctrl+J is also bound. So Ctrl+J cannot do anything else in Fresh.
 - **tmux reads `~/.tmux.conf` only when it starts.** After the install, run `tmux source-file ~/.tmux.conf`
   in a running tmux, or start a new tmux server. Until then, Ctrl+Enter may not reach Fresh.
-
-- **Fresh needs an absolute grammar path.** Fresh 0.5.10 does not expand `~` in
-  `languages.r.textmate_grammar`. With `~`, it uses its built-in R grammar. The installer writes
-  your absolute home path.
 - **VisiData sorts NA first** when it sorts a column up. R puts NA last.
-- **VisiData cannot show R plots.** It can plot data columns (`.` on a numeric column), but not `ggplot2` or base R plots.
-- **WSL details.** The plot page opens with `explorer.exe`. WSL2 forwards `127.0.0.1` to Windows, so the Windows browser can open it.
 
 ## Troubleshooting
 
@@ -306,7 +292,5 @@ So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has s
 | Ctrl+Enter does nothing | Is Fresh running inside tmux? Started with `r-workspace`? Does the status bar show "no radian pane found"? |
 | `View()` opens an old X11 window | `rwork.R` did not load. Check `"tools:rwork" %in% search()` in radian. Check that `~/.radian_profile` loads `rwork.R`. |
 | `View()` opens nothing | Is `vd` on the `PATH` of the R session? `Sys.which("vd")` |
-| No plot page | Is httpgd installed? `requireNamespace("httpgd")`. In renv projects, httpgd must be in your user or system library. |
-| httpgd fails to load: `namespace 'systemfonts' ... is required` | An older `systemfonts` in your user library hides a newer one. Update it: `install.packages("systemfonts")` |
 | Colors do not change with the terminal theme | Restart the programs. For radian, check that `fresh-r-style` is installed in radian's environment and that `~/.radian_profile` sets `radian.color_scheme = "fresh-r"`. |
 | Grammar colors do not change | The R language server's semantic tokens may override them. Check `lsp.r.except_features` in Fresh's `config.json`. |
