@@ -5,7 +5,8 @@
 # View(x): opens x in VisiData in a tmux pane below (q closes it).
 #   options(rwork.view = "popup") opens it in a tmux popup instead.
 # plots(): httpgd page in the Windows browser (plot history, zoom, export).
-#   The first plot of a session opens it once. options(rwork.plots_open = FALSE) stops that.
+#   Each new plot opens the page in a new browser tab.
+#   options(rwork.plots_open = "once") opens it only at the first plot, FALSE never opens it.
 # Alt+V (view object under cursor) and Alt+G (open plot page) in Fresh use these functions.
 # Needs only base R. httpgd comes from the user and system libraries, also inside renv.
 
@@ -106,6 +107,12 @@ if (interactive() && !"tools:rwork" %in% search()) local({
   options(httpgd.host = "127.0.0.1", httpgd.token = FALSE, httpgd.silent = TRUE)
   opened <- FALSE
 
+  open_page <- function(url) {
+    browser <- if (nzchar(Sys.which("explorer.exe"))) "explorer.exe" else "xdg-open"
+    system2(browser, shQuote(url), wait = FALSE, stdout = FALSE, stderr = FALSE)
+    opened <<- TRUE
+  }
+
   env$plots <- function(open = TRUE) {
     if (!load_outside("httpgd")) stop("httpgd is not installed")
     if (!any(names(grDevices::dev.list()) == "unigd")) {
@@ -113,27 +120,45 @@ if (interactive() && !"tools:rwork" %in% search()) local({
       if (!ok) httpgd::hgd(port = 0L)
     }
     url <- httpgd::hgd_url()
-    if (open) {
-      browser <- if (nzchar(Sys.which("explorer.exe"))) "explorer.exe" else "xdg-open"
-      system2(browser, shQuote(url), wait = FALSE, stdout = FALSE, stderr = FALSE)
-      opened <<- TRUE
-    }
+    if (open) open_page(url)
     message("Plots: ", url)
     invisible(url)
   }
 
-  # Default device: the first plot of a session starts httpgd and opens the page once.
+  # Default device: the first plot of a session starts httpgd. The task callback below opens the page.
   # If httpgd cannot load, R's normal device is used.
   default_device <- getOption("device")
   options(device = function(...) {
     ok <- tryCatch({
-      env$plots(open = !opened && getOption("rwork.plots_open", TRUE)); TRUE
+      env$plots(open = FALSE); TRUE
     }, error = function(e) { message("rwork: ", conditionMessage(e)); FALSE })
     if (!ok) {
       dev <- if (is.character(default_device)) get(default_device, mode = "function") else default_device
       if (is.function(dev)) dev(...) else grDevices::pdf(NULL)
     }
   })
+
+  # New plot -> new browser tab. R calls this after each top-level command. It opens one tab
+  # when the plot count of the active httpgd device grows, so par(mfrow = ...) gives one tab.
+  # A change to the current plot (lines(), points()) adds no plot, so it opens no tab.
+  last_hsize <- 0L
+  last_dev <- 0L
+  addTaskCallback(function(...) {
+    tryCatch({
+      cur <- grDevices::dev.cur()
+      if (names(cur) == "unigd") {
+        n <- unigd::ugd_state(cur)$hsize
+        if (cur != last_dev || n < last_hsize) last_hsize <- 0L   # a new httpgd device
+        mode <- getOption("rwork.plots_open", TRUE)
+        if (n > last_hsize && (isTRUE(mode) || (identical(mode, "once") && !opened))) {
+          open_page(httpgd::hgd_url(which = cur))
+        }
+        last_hsize <<- n
+        last_dev <<- cur
+      }
+    }, error = function(e) NULL)
+    TRUE   # keep the callback
+  }, name = "rwork_plots")
 
   attach(env, name = "tools:rwork", warn.conflicts = FALSE)
 })
