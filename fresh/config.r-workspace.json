@@ -18,6 +18,8 @@
   },
   "lsp": {
     "r": {
+      "command": "R",
+      "args": ["--no-echo", "--no-restore", "--no-init-file", "-e", "languageserver::run()"],
       "except_features": ["semantic_tokens"]
     }
   },

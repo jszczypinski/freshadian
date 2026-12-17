@@ -78,7 +78,12 @@ def merge_fresh_json(snippet, dst, home, dry, suffix):
             if (b.get("key"), tuple(sorted(b.get("modifiers", [])))) not in keys]
     cfg["keybindings"] = kept + snip["keybindings"]
     cfg.setdefault("languages", {}).setdefault("r", {}).update(snip["languages"]["r"])
-    ex = cfg.setdefault("lsp", {}).setdefault("r", {}).setdefault("except_features", [])
+    lsp_r = cfg.setdefault("lsp", {}).setdefault("r", {})
+    # Server command: Fresh's default uses R --vanilla, which skips ~/.Renviron and its library paths.
+    for k in ("command", "args"):
+        if k in snip["lsp"]["r"]:
+            lsp_r[k] = snip["lsp"]["r"][k]
+    ex = lsp_r.setdefault("except_features", [])
     for f in snip["lsp"]["r"]["except_features"]:
         if f not in ex:
             ex.append(f)

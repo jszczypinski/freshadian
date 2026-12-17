@@ -241,6 +241,17 @@ with `bright` in front (`brightblack` …), and `default`.
 - The R language server colors code with "semantic tokens", which replace the grammar colors.
   The installer turns them off for R (`lsp.r.except_features`).
 
+### R language server
+
+Fresh starts the R language server ([languageserver](https://github.com/REditorSupport/languageserver))
+for completion, hover help, diagnostics and go-to-definition. Install the R package `languageserver`.
+
+Fresh's default command is `R --vanilla -e languageserver::run()`. `--vanilla` skips `~/.Renviron`,
+so the server does not see libraries that `~/.Renviron` adds, for example a user library in `R_LIBS_USER`.
+Then completion and help do not work for the packages in that library.
+The installer sets `lsp.r.command` and `lsp.r.args` to `R --no-echo --no-restore --no-init-file -e languageserver::run()`.
+This command reads `~/.Renviron` and skips `~/.Rprofile`.
+
 ### `rwork.R` (R side)
 
 `rwork.R` defines `View()` and `plots()`, and sets httpgd as the plot device.
