@@ -6,6 +6,10 @@ This process sees the file through inotify and pastes it into the radian
 tmux pane. The plugin so starts no process per send (about 100 ms each in
 the Fresh plugin host). A tmux call from here costs a few milliseconds.
 
+Before each paste the helper waits until R is idle. It creates a busy file when it pastes.
+R (rwork.R) deletes that file when the command ends.
+After a Ctrl+C the helper sees the prompt on the screen and stops waiting. Sends so run one after the other.
+
 Usage: fresh-r-send-helper SPOOL_DIR
 Exits when the parent (Fresh) exits.
 """
@@ -18,11 +22,14 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 
 IN_MOVED_TO = 0x00000080
 IN_CLOEXEC = 0o2000000
 NAME_RE = re.compile(r"^(\d+)\.R$")
 BUF = "fresh-r-send"
+# Must be the same path as busy_file() in rwork.R.
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
 
 spool = sys.argv[1]
 os.makedirs(spool, exist_ok=True)
@@ -51,6 +58,47 @@ def find_pane():
     return None
 
 
+def busy_file(pane_id):
+    return os.path.join(RUNTIME, "fresh-r-busy-" + pane_id.lstrip("%"))
+
+
+def at_prompt(pane_id):
+    # True if the last line of the pane is an empty radian or R prompt.
+    r = tmux("capture-pane", "-p", "-t", pane_id)
+    lines = [ln for ln in r.stdout.splitlines() if ln.strip()]
+    return bool(lines) and re.fullmatch(r"(r\$)?>\s*", lines[-1]) is not None
+
+
+def wait_idle(pane_id):
+    # Wait until R deletes the busy file. Return False if the pane is gone.
+    flag = busy_file(pane_id)
+    shown = False
+    start = checked = time.monotonic()
+    while os.path.exists(flag):
+        if os.getppid() != parent:
+            sys.exit(0)
+        if not shown:
+            tmux("display-message", "r-tmux-send: waiting for R to finish the last command")
+            shown = True
+        if time.monotonic() - checked > 1.0:
+            checked = time.monotonic()
+            if tmux("display-message", "-p", "-t", pane_id, "#{pane_id}").returncode != 0:
+                return False
+            # An interrupt (Ctrl+C) leaves the busy file. The prompt on the screen ends the wait.
+            if time.monotonic() - start > 2.0 and at_prompt(pane_id):
+                break
+        time.sleep(0.03)
+    return True
+
+
+def leave_copy_mode(pane_id):
+    # A scrolled pane is in copy mode. A paste then loses its bracketed-paste markers,
+    # so radian would run each line alone. "cancel" leaves copy mode and shows the bottom.
+    r = tmux("display-message", "-p", "-t", pane_id, "#{pane_in_mode}")
+    if r.stdout.strip() == "1":
+        tmux("send-keys", "-X", "-t", pane_id, "cancel")
+
+
 def send(path):
     global pane
     for _ in range(2):
@@ -59,6 +107,14 @@ def send(path):
         if pane is None:
             tmux("display-message", "r-tmux-send: no radian pane found (start with r-workspace)")
             return
+        if not wait_idle(pane):
+            pane = None  # pane gone: look it up again once
+            continue
+        leave_copy_mode(pane)
+        try:
+            open(busy_file(pane), "w").close()
+        except OSError:
+            pass  # no busy file: the next send does not wait
         r = tmux("load-buffer", "-b", BUF, path, ";",
                  "paste-buffer", "-p", "-d", "-b", BUF, "-t", pane, ";",
                  "send-keys", "-t", pane, "Enter")

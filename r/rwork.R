@@ -6,6 +6,8 @@
 #   options(rwork.view = "popup") opens it in a tmux popup instead.
 # plots(): httpgd page in the Windows browser (plot history, zoom, export).
 #   A new plot opens the page only if no browser tab shows it. options(rwork.plots_open = FALSE) stops that.
+# Busy file: fresh-r-send-helper creates it when it pastes code. R deletes it when the command
+#   ends (also after an error), so the next send waits for the prompt.
 # Alt+V (view object under cursor) and Alt+G (open plot page) in Fresh use these functions.
 # Needs only base R. httpgd comes from the user and system libraries, also inside renv.
 
@@ -175,6 +177,24 @@ if (interactive() && !"tools:rwork" %in% search()) local({
     }, error = function(e) NULL)
     TRUE   # keep the callback
   }, name = "rwork_plots")
+
+  # --- Send queue: tell fresh-r-send-helper that R is idle again ---------------------------
+  # Same path as busy_file() in fresh-r-send-helper. A new R session deletes an old file.
+  pane_id <- Sys.getenv("TMUX_PANE")
+  if (nzchar(pane_id)) {
+    busy <- file.path(Sys.getenv("XDG_RUNTIME_DIR", "/tmp"),
+                      paste0("fresh-r-busy-", sub("^%", "", pane_id)))
+    unlink(busy)
+    set_idle <- function(...) { if (file.exists(busy)) unlink(busy); TRUE }
+    addTaskCallback(set_idle, name = "rwork_idle")   # the command ended
+    # An error skips task callbacks. Keep an error handler that the user already has.
+    # An interrupt (Ctrl+C) has no hook: the helper then sees the prompt on the screen.
+    old_error <- getOption("error")
+    options(error = function() {
+      set_idle()
+      if (is.function(old_error)) old_error() else if (!is.null(old_error)) eval(old_error, globalenv())
+    })
+  }
 
   attach(env, name = "tools:rwork", warn.conflicts = FALSE)
 })

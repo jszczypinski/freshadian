@@ -189,9 +189,16 @@ process when you press Ctrl+Enter:
 
 1. When Fresh opens, the plugin starts `fresh-r-send-helper`, a small Python program that keeps running.
 2. Each press writes the code to a file in a temporary folder (`$XDG_RUNTIME_DIR/fresh-r-send-*`).
-3. The helper sees the file at once (Linux inotify) and pastes it into the radian pane
-   with one tmux call (`load-buffer`, `paste-buffer -p`, `send-keys Enter`).
-4. When Fresh closes, the helper stops and removes its folder.
+3. The helper sees the file at once (Linux inotify). It waits until R is idle.
+4. The helper creates a busy file (`$XDG_RUNTIME_DIR/fresh-r-busy-<pane>`).
+   Then it pastes the code into the radian pane with one tmux call (`load-buffer`, `paste-buffer -p`, `send-keys Enter`).
+5. `rwork.R` deletes the busy file when the command ends, also after an error.
+   After Ctrl+C the helper sees the prompt on the screen and stops waiting.
+6. When Fresh closes, the helper stops and removes its folder.
+
+A second press while R runs a command waits in a queue. The status line shows "waiting for R".
+A selection with several top-level expressions ends the wait after the first expression.
+The helper does not know about commands that you type in radian.
 
 In a test, a send took about 70 to 100 ms from key press to output in radian.
 If the helper cannot run, the plugin sends nothing and shows an error in Fresh's status bar.
