@@ -161,11 +161,11 @@ A later plot opens the page again only if no browser tab shows it, for example a
 The page keeps a plot history, and it can zoom and export.
 Use `plots()` in radian, or Alt+G in Fresh, to open the page again.
 
-- An open page keeps a WebSocket connection to httpgd. R counts the connections to the httpgd port with `ss`.
-  With no connection, R opens the page.
+- An open page keeps a WebSocket connection to httpgd, and httpgd reports their number. With no connection, R opens the page.
+  R does not count TCP connections, because a browser keeps them open for some time after the tab closes.
 - R checks only after a command that adds a plot. `lines()` or `points()` on the current plot do nothing.
-- After R opens the page, it does not open it again for 15 seconds. The browser needs this time to connect.
-- Without `ss`, R opens the page only at the first plot.
+- After R opens the page, it does not open it again for 10 seconds. The browser needs this time to connect.
+- If httpgd does not report its connections, R opens the page only at the first plot.
 - `options(rwork.plots_open = FALSE)` never opens the page.
 
 ## How it works

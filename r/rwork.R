@@ -138,25 +138,23 @@ if (interactive() && !"tools:rwork" %in% search()) local({
   })
 
   # Is the plot page open? An open httpgd page keeps a WebSocket connection to the server,
-  # so count the open TCP connections to its port (ss, from iproute2). NA: cannot tell.
-  page_open <- function(url) {
-    p <- sub("^.*:([0-9]+).*$", "\\1", url)
-    if (!nzchar(Sys.which("ss"))) return(NA)
-    out <- tryCatch(suppressWarnings(system2("ss", c("-Htn", "state", "established",
-                                                     shQuote(sprintf("( sport = :%s )", p))),
-                                             stdout = TRUE, stderr = FALSE)),
-                    error = function(e) NULL)
-    if (is.null(out) || !is.null(attr(out, "status"))) return(NA)
-    length(out) > 0L
+  # and httpgd reports their number ("WebSocket connections: N"). NA: cannot tell.
+  # Do not count TCP connections: a browser keeps normal HTTP connections open for some time
+  # after the tab closes.
+  page_open <- function(dev) {
+    status <- tryCatch(httpgd::hgd_details(which = dev)$status, error = function(e) "")
+    n <- regmatches(status, regexpr("(?<=WebSocket connections: )[0-9]+", status, perl = TRUE))
+    if (length(n) == 0L) NA else as.integer(n) > 0L
   }
 
   # New plot -> open the page if no tab shows it. R calls this after each top-level command.
   # It checks only when the plot count of the active httpgd device grows, so lines() or
   # points() on the current plot do nothing. A browser needs a moment to connect, so the page
-  # does not open again within 15 s. Without ss, the page opens only at the first plot.
+  # does not open again within 10 s. If httpgd does not report its connections, the page
+  # opens only at the first plot.
   last_hsize <- 0L
   last_dev <- 0L
-  last_open <- -Inf
+  last_open <- 0   # seconds since 1970 of the last open
   addTaskCallback(function(...) {
     tryCatch({
       cur <- grDevices::dev.cur()
@@ -164,12 +162,11 @@ if (interactive() && !"tools:rwork" %in% search()) local({
         n <- unigd::ugd_state(cur)$hsize
         if (cur != last_dev || n < last_hsize) last_hsize <- 0L   # a new httpgd device
         if (n > last_hsize && !isFALSE(getOption("rwork.plots_open", TRUE)) &&
-            Sys.time() - last_open > 15) {
-          url <- httpgd::hgd_url(which = cur)
-          is_open <- page_open(url)
+            as.numeric(Sys.time()) - last_open > 10) {
+          is_open <- page_open(cur)
           if (isFALSE(is_open) || (is.na(is_open) && !opened)) {
-            open_page(url)
-            last_open <<- Sys.time()
+            open_page(httpgd::hgd_url(which = cur))
+            last_open <<- as.numeric(Sys.time())
           }
         }
         last_hsize <<- n
