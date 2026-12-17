@@ -48,6 +48,9 @@ fi
 check_keys
 RPANE=$(tmux split-window -h -d -P -F '#{pane_id}' -e COLORTERM=truecolor -t "$WIN" -c "$RDIR" -l 45%)
 tmux set-option -w -t "$WIN" @r_pane "$RPANE"
+# radian runs as a Python program, so tmux would name the window "python". Keep the name.
+tmux set-option -w -t "$WIN" automatic-rename off
+tmux rename-window -t "$WIN" freshadian
 tmux send-keys -t "$RPANE" radian Enter
 
 if [ -z "$TMUX" ]; then

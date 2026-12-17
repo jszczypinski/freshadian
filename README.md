@@ -80,10 +80,10 @@ Before the installer changes a merged file, it saves a copy as `<file>.bak.<time
 The marked block looks like this:
 
 ```r
-# >>> fresh_radian_setup >>>
-# This block is managed by fresh_radian_setup/install.sh. Edits inside it are replaced on the next install.
+# >>> freshadian >>>
+# This block is managed by freshadian/install.sh. Edits inside it are replaced on the next install.
 ...
-# <<< fresh_radian_setup <<<
+# <<< freshadian <<<
 ```
 
 - Put your own settings outside the block. The installer replaces any edit inside it.

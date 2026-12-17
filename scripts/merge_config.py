@@ -2,9 +2,9 @@
 
   merge_config.py block SRC DST [--dry-run] [--backup-suffix SUFFIX]
       Put the contents of SRC into DST as a marked block:
-          # >>> fresh_radian_setup >>>
+          # >>> freshadian >>>
           ...
-          # <<< fresh_radian_setup <<<
+          # <<< freshadian <<<
       DST has a block:     replace only the text between the markers.
       DST has no block:    add the block at the end. Lines outside the block stay as they are.
       DST is a full copy from an earlier version of this setup (no markers, and its first
@@ -23,9 +23,9 @@ import re
 import shutil
 import sys
 
-BEGIN = "# >>> fresh_radian_setup >>>"
-END = "# <<< fresh_radian_setup <<<"
-NOTE = "# This block is managed by fresh_radian_setup/install.sh. Edits inside it are replaced on the next install."
+BEGIN = "# >>> freshadian >>>"
+END = "# <<< freshadian <<<"
+NOTE = "# This block is managed by freshadian/install.sh. Edits inside it are replaced on the next install."
 
 
 def read(path):

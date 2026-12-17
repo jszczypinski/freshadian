@@ -7,7 +7,7 @@
 #
 # Files that may also hold your own settings are merged, not replaced:
 #   ~/.Rprofile, ~/.radian_profile, ~/.visidatarc,
-#   ~/.tmux.conf                                    a marked block "# >>> fresh_radian_setup >>>"
+#   ~/.tmux.conf                                    a marked block "# >>> freshadian >>>"
 #                                                   is added or updated. Your other lines stay.
 #   ~/.config/fresh/config.json                     only this setup's keys are added or changed.
 # Before a merged file changes, it is copied to <file>.bak.<timestamp>.
