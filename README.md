@@ -156,13 +156,17 @@ Useful VisiData keys:
 
 ### Plots
 
-The first plot of an R session starts httpgd. Each new plot opens the plot page in a new browser tab.
+The first plot of an R session starts httpgd and opens the plot page in your browser.
+A later plot opens the page again only if no browser tab shows it, for example after you close the tab.
 The page keeps a plot history, and it can zoom and export.
 Use `plots()` in radian, or Alt+G in Fresh, to open the page again.
 
-- R checks the plot count after each command. One command opens at most one tab, also with `par(mfrow = ...)`.
-- A change to the current plot, for example `lines()` or `points()`, opens no tab.
-- `options(rwork.plots_open = "once")` opens the page only at the first plot. `FALSE` never opens it.
+- An open page keeps a WebSocket connection to httpgd. R counts the connections to the httpgd port with `ss`.
+  With no connection, R opens the page.
+- R checks only after a command that adds a plot. `lines()` or `points()` on the current plot do nothing.
+- After R opens the page, it does not open it again for 15 seconds. The browser needs this time to connect.
+- Without `ss`, R opens the page only at the first plot.
+- `options(rwork.plots_open = FALSE)` never opens the page.
 
 ## How it works
 
@@ -305,7 +309,7 @@ So `~/.radian_profile` also loads `rwork.R`. radian runs that file after R has s
 | `R_WORKSPACE_SESSION` | shell | `rdev` | tmux session that `r-workspace` uses outside tmux |
 | `R_HTTPGD_PORT` | shell or R | `8899` | Port of the plot page. A fixed port keeps the browser tab valid when R restarts. A second R session uses a free port. |
 | `options(rwork.view = "popup")` | R | `"pane"` | Open VisiData in a tmux popup instead of a pane |
-| `options(rwork.plots_open = ...)` | R | `TRUE` | `TRUE`: a new browser tab for each new plot. `"once"`: only at the first plot. `FALSE`: never. |
+| `options(rwork.plots_open = FALSE)` | R | `TRUE` | Do not open the plot page when a new plot has no open browser tab |
 
 ## Known limits
 

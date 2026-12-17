@@ -5,8 +5,7 @@
 # View(x): opens x in VisiData in a tmux pane below (q closes it).
 #   options(rwork.view = "popup") opens it in a tmux popup instead.
 # plots(): httpgd page in the Windows browser (plot history, zoom, export).
-#   Each new plot opens the page in a new browser tab.
-#   options(rwork.plots_open = "once") opens it only at the first plot, FALSE never opens it.
+#   A new plot opens the page only if no browser tab shows it. options(rwork.plots_open = FALSE) stops that.
 # Alt+V (view object under cursor) and Alt+G (open plot page) in Fresh use these functions.
 # Needs only base R. httpgd comes from the user and system libraries, also inside renv.
 
@@ -138,20 +137,40 @@ if (interactive() && !"tools:rwork" %in% search()) local({
     }
   })
 
-  # New plot -> new browser tab. R calls this after each top-level command. It opens one tab
-  # when the plot count of the active httpgd device grows, so par(mfrow = ...) gives one tab.
-  # A change to the current plot (lines(), points()) adds no plot, so it opens no tab.
+  # Is the plot page open? An open httpgd page keeps a WebSocket connection to the server,
+  # so count the open TCP connections to its port (ss, from iproute2). NA: cannot tell.
+  page_open <- function(url) {
+    p <- sub("^.*:([0-9]+).*$", "\\1", url)
+    if (!nzchar(Sys.which("ss"))) return(NA)
+    out <- tryCatch(suppressWarnings(system2("ss", c("-Htn", "state", "established",
+                                                     shQuote(sprintf("( sport = :%s )", p))),
+                                             stdout = TRUE, stderr = FALSE)),
+                    error = function(e) NULL)
+    if (is.null(out) || !is.null(attr(out, "status"))) return(NA)
+    length(out) > 0L
+  }
+
+  # New plot -> open the page if no tab shows it. R calls this after each top-level command.
+  # It checks only when the plot count of the active httpgd device grows, so lines() or
+  # points() on the current plot do nothing. A browser needs a moment to connect, so the page
+  # does not open again within 15 s. Without ss, the page opens only at the first plot.
   last_hsize <- 0L
   last_dev <- 0L
+  last_open <- -Inf
   addTaskCallback(function(...) {
     tryCatch({
       cur <- grDevices::dev.cur()
       if (names(cur) == "unigd") {
         n <- unigd::ugd_state(cur)$hsize
         if (cur != last_dev || n < last_hsize) last_hsize <- 0L   # a new httpgd device
-        mode <- getOption("rwork.plots_open", TRUE)
-        if (n > last_hsize && (isTRUE(mode) || (identical(mode, "once") && !opened))) {
-          open_page(httpgd::hgd_url(which = cur))
+        if (n > last_hsize && !isFALSE(getOption("rwork.plots_open", TRUE)) &&
+            Sys.time() - last_open > 15) {
+          url <- httpgd::hgd_url(which = cur)
+          is_open <- page_open(url)
+          if (isFALSE(is_open) || (is.na(is_open) && !opened)) {
+            open_page(url)
+            last_open <<- Sys.time()
+          }
         }
         last_hsize <<- n
         last_dev <<- cur
