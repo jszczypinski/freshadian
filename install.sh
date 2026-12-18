@@ -1,6 +1,13 @@
 #!/bin/sh
 # install.sh: install the Fresh + radian + tmux R workspace into $HOME.
-# Usage: ./install.sh [--dry-run]
+# Usage: ./install.sh [--dry-run] [--theme | --no-theme]
+#
+# --theme      radian and VisiData use the colors of the Fresh theme. This installs the
+#              r-theme-colors plugin and the radian style fresh-r-style, and sets Fresh's
+#              "theme" (only if you have none) and "editor.use_terminal_bg".
+# --no-theme   Default. radian and VisiData use the terminal colors. An earlier theme
+#              plugin is moved to <file>.bak.<timestamp>, and palette.json is deleted.
+#              Your Fresh "theme" and "editor.use_terminal_bg" stay as they are.
 #
 # Files that belong only to this setup (launcher, plugin, grammar, rwork.R ...) are copied.
 # An existing file that differs is first moved to <file>.bak.<timestamp>.
@@ -15,7 +22,16 @@ set -eu
 
 REPO=$(cd "$(dirname "$0")" && pwd)
 DRY=0
-[ "${1:-}" = "--dry-run" ] && DRY=1
+THEME=0
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY=1 ;;
+    --theme) THEME=1 ;;
+    --no-theme) THEME=0 ;;
+    *) printf 'install.sh: unknown option %s\nUsage: ./install.sh [--dry-run] [--theme | --no-theme]\n' "$arg" >&2
+       exit 2 ;;
+  esac
+done
 TS=$(date +%Y%m%d-%H%M%S)
 
 say() { printf '%s\n' "$*"; }
@@ -48,17 +64,35 @@ say "Installing files:"
 put bin/r-workspace                       "$HOME/.local/bin/r-workspace" 755
 put bin/fresh-r-send-helper               "$HOME/.local/bin/fresh-r-send-helper" 755
 put fresh/plugins/r-tmux-send.ts          "$HOME/.config/fresh/plugins/r-tmux-send.ts"
-put fresh/plugins/r-theme-colors.ts       "$HOME/.config/fresh/plugins/r-theme-colors.ts"
 put fresh/grammars/R.sublime-syntax       "$HOME/.config/fresh/grammars/R.sublime-syntax"
-put radian/fresh-r-style/pyproject.toml   "$HOME/.config/radian/fresh-r-style/pyproject.toml"
-put radian/fresh-r-style/fresh_r_style/__init__.py "$HOME/.config/radian/fresh-r-style/fresh_r_style/__init__.py"
 put r/rwork.R                             "$HOME/.config/r-workspace/rwork.R"
+
+THEME_PLUGIN="$HOME/.config/fresh/plugins/r-theme-colors.ts"
+PALETTE="$HOME/.config/r-workspace/palette.json"
+if [ "$THEME" = 1 ]; then
+  say "Installing theme colors (--theme):"
+  put fresh/plugins/r-theme-colors.ts       "$THEME_PLUGIN"
+  put radian/fresh-r-style/pyproject.toml   "$HOME/.config/radian/fresh-r-style/pyproject.toml"
+  put radian/fresh-r-style/fresh_r_style/__init__.py "$HOME/.config/radian/fresh-r-style/fresh_r_style/__init__.py"
+else
+  say "Theme colors are off (use --theme to turn them on):"
+  if [ -e "$THEME_PLUGIN" ]; then
+    say "  backup     $THEME_PLUGIN -> $THEME_PLUGIN.bak.$TS"
+    run mv "$THEME_PLUGIN" "$THEME_PLUGIN.bak.$TS"
+  fi
+  if [ -e "$PALETTE" ]; then
+    say "  remove     $PALETTE"
+    run rm -f "$PALETTE"
+  fi
+  say "  unchanged  Fresh \"theme\" and \"editor.use_terminal_bg\""
+fi
 
 say "Merging settings into your config files:"
 # merge MODE SRC DST [HOME]: see scripts/merge_config.py
 merge() {
   mode="$1"; src="$REPO/$2"; shift 2
   if [ "$DRY" = 1 ]; then set -- "$@" --dry-run; fi
+  if [ "$THEME" = 1 ]; then set -- "$@" --theme; fi
   python3 -I "$REPO/scripts/merge_config.py" "$mode" "$src" "$@" --backup-suffix ".bak.$TS"
 }
 merge block radian/radian_profile "$HOME/.radian_profile"
@@ -67,16 +101,19 @@ merge block visidata/visidatarc   "$HOME/.visidatarc"
 merge block tmux/tmux.conf        "$HOME/.tmux.conf"
 merge fresh-json fresh/config.r-workspace.json "$HOME/.config/fresh/config.json" "$HOME"
 
-say "Installing the radian color style:"
-if [ "$DRY" = 1 ]; then
-  say "  would run: pipx runpip radian install -e ~/.config/radian/fresh-r-style (if radian is a pipx app)"
-elif command -v pipx >/dev/null 2>&1 && pipx list --short 2>/dev/null | grep -q '^radian '; then
-  run pipx runpip radian install --quiet -e "$HOME/.config/radian/fresh-r-style"
-  say "  installed  fresh-r style into the radian pipx environment"
-else
-  say "  skipped    radian is not installed with pipx. Install the style into radian's Python:"
-  say "             <radian python> -m pip install -e ~/.config/radian/fresh-r-style"
-fi
+install_radian_style() {
+  say "Installing the radian color style:"
+  if [ "$DRY" = 1 ]; then
+    say "  would run: pipx runpip radian install -e ~/.config/radian/fresh-r-style (if radian is a pipx app)"
+  elif command -v pipx >/dev/null 2>&1 && pipx list --short 2>/dev/null | grep -q '^radian '; then
+    run pipx runpip radian install --quiet -e "$HOME/.config/radian/fresh-r-style"
+    say "  installed  fresh-r style into the radian pipx environment"
+  else
+    say "  skipped    radian is not installed with pipx. Install the style into radian's Python:"
+    say "             <radian python> -m pip install -e ~/.config/radian/fresh-r-style"
+  fi
+}
+if [ "$THEME" = 1 ]; then install_radian_style; fi
 
 say ""
 say "Done. Next steps:"

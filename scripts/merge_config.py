@@ -11,8 +11,9 @@
       line is the first line of SRC): replace the whole file with the block.
       Works for R and Python files ("#" comments).
 
-  merge_config.py fresh-json SNIPPET DST HOME [--dry-run] [--backup-suffix SUFFIX]
+  merge_config.py fresh-json SNIPPET DST HOME [--theme] [--dry-run] [--backup-suffix SUFFIX]
       Merge the keys in SNIPPET into Fresh's config.json. Other keys stay as they are.
+      The theme keys ("theme", "editor.use_terminal_bg") are merged only with --theme.
 
 A file is written only if its content changes. Before a write, the old file is copied to
 DST + SUFFIX. Prints one line per file: "same", "would ..." (dry run) or what it did.
@@ -68,10 +69,18 @@ def merge_block(src, dst, dry, suffix):
     return write(dst, old + sep + "\n" + block, dry, suffix, "add")
 
 
-def merge_fresh_json(snippet, dst, home, dry, suffix):
+THEME_EDITOR_KEYS = ("use_terminal_bg",)
+
+
+def merge_fresh_json(snippet, dst, home, dry, suffix, theme):
     snip = json.loads(read(snippet).replace("{{HOME}}", home))
     cfg = json.loads(read(dst)) if os.path.exists(dst) else {"version": 4}
-    cfg.setdefault("theme", snip["theme"])   # keep the theme that the user has
+    editor = dict(snip.get("editor", {}))
+    if theme:
+        cfg.setdefault("theme", snip["theme"])   # keep the theme that the user has
+    else:
+        for k in THEME_EDITOR_KEYS:
+            editor.pop(k, None)
     # Keybindings: replace any binding on the same key and modifiers, keep the rest.
     keys = {(b["key"], tuple(sorted(b.get("modifiers", [])))) for b in snip["keybindings"]}
     kept = [b for b in cfg.get("keybindings", [])
@@ -87,7 +96,7 @@ def merge_fresh_json(snippet, dst, home, dry, suffix):
     for f in snip["lsp"]["r"]["except_features"]:
         if f not in ex:
             ex.append(f)
-    cfg.setdefault("editor", {}).update(snip.get("editor", {}))
+    cfg.setdefault("editor", {}).update(editor)
     text = json.dumps(cfg, indent=2) + "\n"
     if os.path.exists(dst) and json.loads(read(dst)) == cfg:
         print(f"  same       {dst}")
@@ -97,15 +106,17 @@ def merge_fresh_json(snippet, dst, home, dry, suffix):
 
 def main(argv):
     dry = "--dry-run" in argv
+    theme = "--theme" in argv
     suffix = ".bak"
     if "--backup-suffix" in argv:
         suffix = argv[argv.index("--backup-suffix") + 1]
     args = [a for i, a in enumerate(argv)
-            if a != "--dry-run" and a != "--backup-suffix" and (i == 0 or argv[i - 1] != "--backup-suffix")]
+            if a not in ("--dry-run", "--theme", "--backup-suffix")
+            and (i == 0 or argv[i - 1] != "--backup-suffix")]
     if args[:1] == ["block"] and len(args) == 3:
         merge_block(args[1], args[2], dry, suffix)
     elif args[:1] == ["fresh-json"] and len(args) == 4:
-        merge_fresh_json(args[1], args[2], args[3], dry, suffix)
+        merge_fresh_json(args[1], args[2], args[3], dry, suffix, theme)
     else:
         sys.exit(__doc__)
 

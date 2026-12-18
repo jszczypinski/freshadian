@@ -13,7 +13,7 @@ as the R console and tmux for the layout.
 - Alt+V opens the data frame under the cursor in [VisiData](https://www.visidata.org),
   in a tmux pane below the editor.
 - Plots go to an [httpgd](https://github.com/nx10/httpgd) page in the browser, with plot history.
-- radian and VisiData use the colors of your Fresh theme.
+- Optional (`./install.sh --theme`): radian and VisiData use the colors of your Fresh theme.
 
 ## Contents
 
@@ -54,7 +54,8 @@ It also expects to work on plain Linux. On Linux, the plot page opens with `xdg-
 3. Install:
 
    ```sh
-   ./install.sh
+   ./install.sh            # radian and VisiData use the terminal colors (default, --no-theme)
+   ./install.sh --theme    # radian and VisiData use the colors of the Fresh theme
    ```
 
 4. Optional: install VisiData and httpgd.
@@ -75,7 +76,7 @@ Before the installer changes a merged file, it saves a copy as `<file>.bak.<time
 | File | How the installer changes it |
 |---|---|
 | `~/.Rprofile`, `~/.radian_profile`, `~/.visidatarc`, `~/.tmux.conf` | It adds a marked block at the end, or updates the block if it exists. Your other lines stay as they are. |
-| `~/.config/fresh/config.json` | It adds or changes only this setup's keys (keybindings, theme, R grammar, LSP setting, editor background). |
+| `~/.config/fresh/config.json` | It adds or changes only this setup's keys (keybindings, R grammar, LSP setting). With `--theme`, also the theme and the editor background. |
 
 The marked block looks like this:
 
@@ -214,7 +215,10 @@ It does not start R, and it does not use R's parser. The rules are in [Ctrl+Ente
 
 ### Colors: the Fresh theme
 
-radian and VisiData use the colors of the active Fresh theme. They do not follow the terminal theme.
+This part is installed only with `./install.sh --theme`. Without it, radian and VisiData use the terminal colors.
+A later `./install.sh` without `--theme` moves the plugin to `<file>.bak.<timestamp>` and deletes `palette.json`.
+
+With `--theme`, radian and VisiData use the colors of the active Fresh theme. They do not follow the terminal theme.
 To change the colors, select another theme in Fresh (Ctrl+P, then "Select Theme").
 
 - **Fresh:** the plugin `r-theme-colors.ts` writes the colors of the theme to `~/.config/r-workspace/palette.json`.
@@ -226,8 +230,8 @@ To change the colors, select another theme in Fresh (Ctrl+P, then "Select Theme"
   Other panes do not change. Outside tmux, VisiData uses the terminal's 16 colors.
   In popup mode, the background stays the terminal's.
 
-The installer sets the theme `tokyo-night` only if your Fresh config has no theme. It sets `editor.use_terminal_bg = false`,
-so Fresh uses the background of the theme.
+With `--theme`, the installer sets the theme `tokyo-night` only if your Fresh config has no theme. It also sets
+`editor.use_terminal_bg = false`, so Fresh uses the background of the theme. Without `--theme`, it does not change these keys.
 
 radian's highlighter knows fewer kinds of code than Fresh. `function` has the color of `if`, and argument names have the color of variables.
 

@@ -1,5 +1,8 @@
-# Match the Fresh editor colors (see ~/.config/radian/fresh-r-style)
-options(radian.color_scheme = "fresh-r")
+# Match the Fresh editor colors (see ~/.config/radian/fresh-r-style).
+# palette.json exists only after ./install.sh --theme.
+if (file.exists("~/.config/r-workspace/palette.json")) {
+  options(radian.color_scheme = "fresh-r")
+}
 
 # Workspace code: View() in VisiData, plots in httpgd. radian runs this file after R
 # starts, also in renv projects where R skips ~/.Rprofile. rwork.R loads only once.
