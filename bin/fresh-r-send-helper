@@ -12,6 +12,9 @@ After a Ctrl+C the helper sees the prompt on the screen and stops waiting. Sends
 
 Usage: fresh-r-send-helper SPOOL_DIR
 Exits when the parent (Fresh) exits.
+
+When Fresh quits, it stops this process with SIGKILL, so the cleanup at the end does not run.
+So at start the helper removes the spool folders of helpers that do not run any more.
 """
 import ctypes
 import ctypes.util
@@ -139,7 +142,50 @@ def drain():
                 pass
 
 
+SPOOL_PREFIX = "fresh-r-send-"
+STALE_AGE = 60  # seconds. A younger folder can belong to a helper that is about to start.
+
+
+def running_spools():
+    """Spool folders of all running helpers, read from /proc/<pid>/cmdline."""
+    found = set()
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as fp:
+                args = fp.read().split(b"\0")
+        except OSError:
+            continue
+        if any(a.endswith(b"fresh-r-send-helper") for a in args[:3]) and len(args) >= 2:
+            last = [a for a in args if a][-1]
+            found.add(os.path.realpath(os.fsdecode(last)))
+    return found
+
+
+def remove_stale_spools():
+    """Remove the spool folders of helpers that stopped without their cleanup."""
+    parent_dir = os.path.dirname(os.path.realpath(spool))
+    try:
+        names = [n for n in os.listdir(parent_dir) if n.startswith(SPOOL_PREFIX)]
+        if not names:
+            return
+        running = running_spools()
+        running.add(os.path.realpath(spool))
+        now = time.time()
+        for n in names:
+            p = os.path.join(parent_dir, n)
+            st = os.lstat(p)
+            if (os.path.realpath(p) in running or not os.path.isdir(p) or os.path.islink(p)
+                    or st.st_uid != os.getuid() or now - st.st_mtime < STALE_AGE):
+                continue
+            shutil.rmtree(p, ignore_errors=True)
+    except OSError:
+        pass  # a failed cleanup must not stop the helper
+
+
 def main():
+    remove_stale_spools()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # run the cleanup below
     signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))
     libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)

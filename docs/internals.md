@@ -65,7 +65,8 @@ process when you press Ctrl+Enter:
    Then it pastes the code into the radian pane with one tmux call (`load-buffer`, `paste-buffer -p`, `send-keys Enter`).
 5. `rwork.R` deletes the busy file when the command ends, also after an error.
    After Ctrl+C the helper sees the prompt on the screen and stops waiting.
-6. When Fresh closes, the helper stops and removes its folder.
+6. When Fresh closes, the helper stops. Fresh stops it with SIGKILL, so the folder stays.
+   The next helper that starts removes the folders of helpers that no longer run.
 
 A second press while R runs a command waits in a queue. The status line shows "waiting for R".
 A selection with several top-level expressions ends the wait after the first expression.
