@@ -11,9 +11,11 @@
       line is the first line of SRC): replace the whole file with the block.
       Works for R and Python files ("#" comments).
 
-  merge_config.py fresh-json SNIPPET DST HOME [--theme] [--dry-run] [--backup-suffix SUFFIX]
+  merge_config.py fresh-json SNIPPET DST HOME [--theme NAME [--keep-theme]] [--dry-run]
+                  [--backup-suffix SUFFIX]
       Merge the keys in SNIPPET into Fresh's config.json. Other keys stay as they are.
       The theme keys ("theme", "editor.use_terminal_bg") are merged only with --theme.
+      --theme NAME sets "theme" to NAME. With --keep-theme, a theme that DST has stays.
 
 A file is written only if its content changes. Before a write, the old file is copied to
 DST + SUFFIX. Prints one line per file: "same", "would ..." (dry run) or what it did.
@@ -72,12 +74,16 @@ def merge_block(src, dst, dry, suffix):
 THEME_EDITOR_KEYS = ("use_terminal_bg",)
 
 
-def merge_fresh_json(snippet, dst, home, dry, suffix, theme):
+def merge_fresh_json(snippet, dst, home, dry, suffix, theme, keep_theme):
+    """theme: the theme name, or None for no theme keys."""
     snip = json.loads(read(snippet).replace("{{HOME}}", home))
     cfg = json.loads(read(dst)) if os.path.exists(dst) else {"version": 4}
     editor = dict(snip.get("editor", {}))
-    if theme:
-        cfg.setdefault("theme", snip["theme"])   # keep the theme that the user has
+    if theme and keep_theme and cfg.get("theme"):
+        print(f"  theme      keep \"{cfg['theme']}\"")
+    elif theme:
+        cfg["theme"] = theme
+        print(f"  theme      set \"{theme}\"")
     else:
         for k in THEME_EDITOR_KEYS:
             editor.pop(k, None)
@@ -106,17 +112,20 @@ def merge_fresh_json(snippet, dst, home, dry, suffix, theme):
 
 def main(argv):
     dry = "--dry-run" in argv
-    theme = "--theme" in argv
+    keep_theme = "--keep-theme" in argv
     suffix = ".bak"
+    theme = None
     if "--backup-suffix" in argv:
         suffix = argv[argv.index("--backup-suffix") + 1]
+    if "--theme" in argv:
+        theme = argv[argv.index("--theme") + 1]
     args = [a for i, a in enumerate(argv)
-            if a not in ("--dry-run", "--theme", "--backup-suffix")
-            and (i == 0 or argv[i - 1] != "--backup-suffix")]
+            if a not in ("--dry-run", "--keep-theme", "--theme", "--backup-suffix")
+            and (i == 0 or argv[i - 1] not in ("--backup-suffix", "--theme"))]
     if args[:1] == ["block"] and len(args) == 3:
         merge_block(args[1], args[2], dry, suffix)
     elif args[:1] == ["fresh-json"] and len(args) == 4:
-        merge_fresh_json(args[1], args[2], args[3], dry, suffix, theme)
+        merge_fresh_json(args[1], args[2], args[3], dry, suffix, theme, keep_theme)
     else:
         sys.exit(__doc__)
 

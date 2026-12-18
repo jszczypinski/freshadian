@@ -55,8 +55,12 @@ It also expects to work on plain Linux. On Linux, the plot page opens with `xdg-
 
    ```sh
    ./install.sh            # radian and VisiData use the terminal colors (default, --no-theme)
-   ./install.sh --theme    # radian and VisiData use the colors of the Fresh theme
+   ./install.sh --theme nord   # radian and VisiData use the colors of the Fresh theme "nord"
    ```
+
+   The theme name is a [built-in Fresh theme](https://getfresh.dev/docs/features/themes)
+   or a file `~/.config/fresh/themes/<name>.json`. Without a name, your current Fresh theme stays.
+   If you have no theme, the installer uses `tokyo-night`. It also uses `tokyo-night` for an unknown name.
 
 4. Optional: install VisiData and httpgd.
 
@@ -230,7 +234,7 @@ To change the colors, select another theme in Fresh (Ctrl+P, then "Select Theme"
   Other panes do not change. Outside tmux, VisiData uses the terminal's 16 colors.
   In popup mode, the background stays the terminal's.
 
-With `--theme`, the installer sets the theme `tokyo-night` only if your Fresh config has no theme. It also sets
+With `--theme NAME`, the installer sets the Fresh theme to NAME. It also sets
 `editor.use_terminal_bg = false`, so Fresh uses the background of the theme. Without `--theme`, it does not change these keys.
 
 radian's highlighter knows fewer kinds of code than Fresh. `function` has the color of `if`, and argument names have the color of variables.

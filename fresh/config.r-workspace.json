@@ -1,5 +1,4 @@
 {
-  "theme": "tokyo-night",
   "keybindings": [
     { "key": "Enter", "modifiers": ["ctrl"], "action": "r_tmux_send" },
     { "key": "Enter", "modifiers": ["alt"], "action": "r_tmux_send" },

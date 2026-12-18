@@ -1,10 +1,13 @@
 #!/bin/sh
 # install.sh: install the Fresh + radian + tmux R workspace into $HOME.
-# Usage: ./install.sh [--dry-run] [--theme | --no-theme]
+# Usage: ./install.sh [--dry-run] [--theme [NAME] | --no-theme]
 #
-# --theme      radian and VisiData use the colors of the Fresh theme. This installs the
+# --theme NAME radian and VisiData use the colors of the Fresh theme. This installs the
 #              r-theme-colors plugin and the radian style fresh-r-style, and sets Fresh's
-#              "theme" (only if you have none) and "editor.use_terminal_bg".
+#              "theme" to NAME and "editor.use_terminal_bg" to false.
+#              NAME is a built-in Fresh theme or a file ~/.config/fresh/themes/NAME.json.
+#              An unknown NAME gives a warning, and tokyo-night is used.
+# --theme      Without NAME: your current Fresh theme stays. If you have none, tokyo-night is used.
 # --no-theme   Default. radian and VisiData use the terminal colors. An earlier theme
 #              plugin is moved to <file>.bak.<timestamp>, and palette.json is deleted.
 #              Your Fresh "theme" and "editor.use_terminal_bg" stay as they are.
@@ -21,20 +24,58 @@
 set -eu
 
 REPO=$(cd "$(dirname "$0")" && pwd)
+USAGE='Usage: ./install.sh [--dry-run] [--theme [NAME] | --no-theme]'
+DEFAULT_THEME=tokyo-night
+# Built-in themes of Fresh 0.5.10 (https://getfresh.dev/docs/features/themes).
+BUILTIN_THEMES="dark light high-contrast quiet nord dracula tokyo-night gruvbox solarized-dark flat nostalgia terminal"
+THEMES_URL=https://getfresh.dev/docs/features/themes
 DRY=0
 THEME=0
-for arg in "$@"; do
-  case "$arg" in
+THEME_NAME=""
+while [ $# -gt 0 ]; do
+  case "$1" in
     --dry-run) DRY=1 ;;
-    --theme) THEME=1 ;;
-    --no-theme) THEME=0 ;;
-    *) printf 'install.sh: unknown option %s\nUsage: ./install.sh [--dry-run] [--theme | --no-theme]\n' "$arg" >&2
+    --theme)
+      THEME=1
+      case "${2:-}" in
+        ""|-*) ;;
+        *) THEME_NAME="$2"; shift ;;
+      esac ;;
+    --no-theme) THEME=0; THEME_NAME="" ;;
+    *) printf 'install.sh: unknown option %s\n%s\n' "$1" "$USAGE" >&2
        exit 2 ;;
   esac
+  shift
 done
 TS=$(date +%Y%m%d-%H%M%S)
 
 say() { printf '%s\n' "$*"; }
+
+# known_theme NAME: true if NAME is a built-in theme or a user theme file.
+known_theme() {
+  for t in $BUILTIN_THEMES; do [ "$t" = "$1" ] && return 0; done
+  [ -f "$HOME/.config/fresh/themes/$1.json" ]
+}
+
+# Theme to set: THEME_NAME is set with --theme NAME. KEEP_THEME=1: keep a theme that the user has.
+KEEP_THEME=0
+theme_help() {
+  say "  Built-in themes: $BUILTIN_THEMES"
+  say "  See the themes: $THEMES_URL"
+  say "  To choose a theme: ./install.sh --theme NAME"
+  say ""
+}
+if [ "$THEME" = 1 ] && [ -z "$THEME_NAME" ]; then
+  say "No theme name given after --theme. The default theme is $DEFAULT_THEME."
+  say "  If your Fresh config has a theme, the installer keeps it."
+  theme_help
+  THEME_NAME=$DEFAULT_THEME
+  KEEP_THEME=1
+elif [ "$THEME" = 1 ] && ! known_theme "$THEME_NAME"; then
+  say "WARNING: Fresh has no theme \"$THEME_NAME\". The installer uses $DEFAULT_THEME."
+  theme_help
+  THEME_NAME=$DEFAULT_THEME
+fi
 run() { if [ "$DRY" = 1 ]; then say "  would run: $*"; else "$@"; fi; }
 
 # put SRC DST [MODE]: copy a file, back up a different existing file first.
@@ -92,7 +133,8 @@ say "Merging settings into your config files:"
 merge() {
   mode="$1"; src="$REPO/$2"; shift 2
   if [ "$DRY" = 1 ]; then set -- "$@" --dry-run; fi
-  if [ "$THEME" = 1 ]; then set -- "$@" --theme; fi
+  if [ "$THEME" = 1 ]; then set -- "$@" --theme "$THEME_NAME"; fi
+  if [ "$KEEP_THEME" = 1 ]; then set -- "$@" --keep-theme; fi
   python3 -I "$REPO/scripts/merge_config.py" "$mode" "$src" "$@" --backup-suffix ".bak.$TS"
 }
 merge block radian/radian_profile "$HOME/.radian_profile"
