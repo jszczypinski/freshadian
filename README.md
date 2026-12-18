@@ -1,4 +1,4 @@
-# Fresh + radian: an R workspace in the terminal
+# freshadian: an R workspace in the terminal
 
 ![Fresh, radian and VisiData in one tmux window, dark terminal theme (Argonaut)](docs/theme-dark.png)
 
