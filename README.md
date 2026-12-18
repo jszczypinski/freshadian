@@ -1,5 +1,7 @@
 # freshadian: an R workspace in the terminal
 
+![Fresh with an R script, radian with the results, and the adsl dataset from pharmaverseadam in VisiData](docs/layout.png)
+
 This setup gives you an RStudio-like R workflow in the terminal. It uses
 [Fresh](https://github.com/sinelaw/fresh) as the editor, [radian](https://github.com/randy3k/radian)
 as the R console and tmux for the layout.
