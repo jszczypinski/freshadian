@@ -72,6 +72,8 @@ def merge_block(src, dst, dry, suffix):
 
 
 THEME_EDITOR_KEYS = ("use_terminal_bg",)
+# Bindings that an earlier version of this setup added. The merge removes them.
+OLD_BINDINGS = [{"key": "Enter", "modifiers": ["alt"], "action": "r_tmux_send"}]
 
 
 def merge_fresh_json(snippet, dst, home, dry, suffix, theme, keep_theme):
@@ -90,7 +92,7 @@ def merge_fresh_json(snippet, dst, home, dry, suffix, theme, keep_theme):
     # Keybindings: replace any binding on the same key and modifiers, keep the rest.
     keys = {(b["key"], tuple(sorted(b.get("modifiers", [])))) for b in snip["keybindings"]}
     kept = [b for b in cfg.get("keybindings", [])
-            if (b.get("key"), tuple(sorted(b.get("modifiers", [])))) not in keys]
+            if (b.get("key"), tuple(sorted(b.get("modifiers", [])))) not in keys and b not in OLD_BINDINGS]
     cfg["keybindings"] = kept + snip["keybindings"]
     cfg.setdefault("languages", {}).setdefault("r", {}).update(snip["languages"]["r"])
     lsp_r = cfg.setdefault("lsp", {}).setdefault("r", {})

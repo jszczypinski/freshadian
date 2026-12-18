@@ -1,5 +1,5 @@
 // r-tmux-send: send R code from Fresh to a radian pane in tmux.
-// Command: "R: Send Selection or Line to radian" (bound to Ctrl+Enter, Alt+Enter and Ctrl+J in config.json).
+// Command: "R: Send Selection or Line to radian" (bound to Ctrl+Enter and Ctrl+J in config.json).
 // Command: "R: Insert Assignment Operator" (bound to Alt+-).
 // Command: "R: View Object in VisiData" (bound to Alt+V). Needs View() from ~/.Rprofile.
 // Command: "R: Show Plots in Browser" (bound to Alt+G). Needs plots() from ~/.Rprofile.

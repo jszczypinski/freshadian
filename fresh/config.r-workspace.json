@@ -1,7 +1,6 @@
 {
   "keybindings": [
     { "key": "Enter", "modifiers": ["ctrl"], "action": "r_tmux_send" },
-    { "key": "Enter", "modifiers": ["alt"], "action": "r_tmux_send" },
     { "key": "j", "modifiers": ["ctrl"], "action": "r_tmux_send" },
     { "key": "-", "modifiers": ["alt"], "action": "r_insert_assign" },
     { "key": "v", "modifiers": ["alt"], "action": "r_view_object" },
